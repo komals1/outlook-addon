@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grouped Emails</title>
+<style>
+:root{color-scheme:light dark;--bg:#f5f7f5;--card:white;--ink:#19332e;--muted:#637570;--line:#dbe4df;--accent:#245c53;--accentInk:white;--warn:#795411}
+@media(prefers-color-scheme:dark){:root{--bg:#14231f;--card:#1f302b;--ink:#e5f3eb;--muted:#a7bcb2;--line:#3b5048;--accent:#9de2c5;--accentInk:#14231f;--warn:#ffd58a}}
+*{box-sizing:border-box}body{font:14px/1.5 system-ui,sans-serif;margin:0;background:var(--bg);color:var(--ink)}main{max-width:820px;margin:auto;padding:18px}header{display:flex;gap:12px;align-items:center;margin:0 0 18px}header img{width:44px;height:44px}h1{font-size:22px;line-height:1.2;margin:0}h2{font-size:15px;margin:0 0 12px}p{margin:6px 0}small,.muted{color:var(--muted)}section{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:16px;margin:12px 0}label{display:block;font-weight:600;margin:12px 0 5px}input,select,button,textarea{font:inherit}input:not([type=checkbox]),select,textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}button{border:1px solid var(--accent);border-radius:8px;padding:10px 14px;font-weight:650;cursor:pointer;background:var(--accent);color:var(--accentInk)}button.secondary{color:var(--ink);border-color:var(--line);background:var(--card)}button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.actions>*{flex:1}.status{border-left:3px solid var(--accent);padding:7px 10px;background:var(--bg);overflow-wrap:anywhere}.warn{color:var(--warn)}.stats{display:flex;gap:12px}.stats div{flex:1;background:var(--bg);padding:12px;border-radius:8px}.stats strong{display:block;font-size:24px}.group{border-top:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}.group:first-child{border:0}.group strong{display:block}.check{display:flex;align-items:start;gap:8px;font-weight:normal}.check input{margin-top:5px}details summary{cursor:pointer;font-weight:650}code{overflow-wrap:anywhere}a{color:var(--accent)}#activity{max-height:180px;overflow:auto;white-space:pre-wrap;font-size:12px}.hidden,[hidden]{display:none!important}
+</style>
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+</head>
+<body>
+<main id="app">
+<header><img src="icon-80.png" alt=""><div><h1>Grouped Emails</h1><small>Same subject · within 24 hours · different senders</small></div></header>
+<section id="setup">
+<h2>Connect Outlook</h2>
+<p class="muted">Authorize your Microsoft account to scan and move messages. No email is read until you connect.</p>
+<label for="client">Microsoft application (client) ID</label><input id="client" inputmode="text" autocomplete="off" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx">
+<div class="actions"><button id="connect">Connect Microsoft account</button><button class="secondary" id="disconnect" hidden>Disconnect</button></div>
+<p id="status" class="status" role="status">Not connected.</p>
+<details id="install"><summary>Installation and setup</summary>
+<p>Host this folder over HTTPS. Register the exact redirect URI below as a Single-page application in Microsoft Entra, with personal accounts supported and delegated Graph Mail.ReadWrite permission.</p>
+<p><code id="redirect"></code></p>
+<button class="secondary" id="download">Download Outlook XML installer</button>
+<p class="muted">Upload the generated XML at <a target="_blank" rel="noopener" href="https://aka.ms/olksideload">Outlook Custom Add-ins</a>. Open a message and select Grouped Emails.</p>
+</details></section>
+<section>
+<h2>Rules</h2>
+<label>Source folder</label><input disabled value="Inbox">
+<label for="folder">Destination folder</label><input id="folder" value="Grouped Emails" autocomplete="off">
+<p><strong>Matching window:</strong> 24 hours between messages, including across midnight.</p>
+<label for="hours">Search past</label><select id="hours"><option value="48">48 hours (recommended)</option><option value="24">24 hours</option><option value="168">7 days</option><option value="720">30 days</option></select><small>Matching always stays at 24 hours; the longer search window helps catch emails processed later.</small>
+<label for="exclusions">Exclude senders or domains</label><textarea id="exclusions" rows="4" placeholder="person@example.com&#10;amazon.ca&#10;@example.org"></textarea><small>One per line or comma-separated. Domains include subdomains. Excluded senders never trigger a move.</small>
+<label class="check"><input id="auto" type="checkbox"> Automatically move qualifying messages each hour while this pane remains open.</label>
+<p class="muted warn">This add-in cannot run when Outlook or its task pane is closed. Automatic moving is off until enabled.</p>
+<div class="actions"><button id="scan" disabled>Preview matches</button><button id="move" disabled>Move matches</button></div>
+</section>
+<section><h2>Preview</h2><div class="stats"><div><small>Subjects</small><strong id="groups">0</strong></div><div><small>Inbox messages</small><strong id="count">0</strong></div></div><div id="results" aria-live="polite"><p class="muted">Preview matching messages before moving.</p></div></section>
+<section><h2>Activity</h2><div id="activity" role="log" class="muted">No activity yet.</div></section>
+</main>
+<script id="engine">
+const HOUR=3600000;
+const MATCH_WINDOW=24*HOUR;
+function normalizeSender(message){return message.sender?.emailAddress?.address?.trim().toLowerCase()||''}
+function parseExclusions(text=''){
+ const emails=new Set(),domains=new Set();
+ for(const value of String(text).split(/[\s,;]+/).filter(Boolean)){
+  const item=value.trim().toLowerCase();
+  if(item.includes('@')&&!item.startsWith('@')){
+   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(item))throw Error('Invalid excluded email: '+value);
+   emails.add(item);
+  }else{
+   const domain=item.replace(/^@|^\*\./,'').replace(/\.$/,'');
+   if(!/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(domain))throw Error('Invalid excluded domain: '+value);
+   domains.add(domain);
+  }
+ }
+ return {emails,domains};
+}
+function isExcluded(sender,rules){
+ if(rules.emails.has(sender))return true;
+ const domain=sender.slice(sender.lastIndexOf('@')+1);
+ for(const blocked of rules.domains)if(domain===blocked||domain.endsWith('.'+blocked))return true;
+ return false;
+}
+function planMatches(inbox,destination,now,lookbackHours=48,exclusionText=''){
+ if(!Number.isFinite(now)||!Number.isInteger(lookbackHours)||lookbackHours<24||lookbackHours>720)throw Error('Invalid scan window.');
+ const exclusions=parseExclusions(exclusionText),subjects=new Map(),seen=new Set(),first=now-lookbackHours*HOUR;
+ for(const [source,rows] of [['inbox',inbox],['destination',destination]]){
+  for(const m of rows){
+   if(!m.id||seen.has(m.id)||typeof m.subject!=='string'||!m.subject.trim()||!m.receivedDateTime)continue;
+   const sender=normalizeSender(m),time=Date.parse(m.receivedDateTime);
+   if(!sender||!sender.includes('@')||isExcluded(sender,exclusions)||!Number.isFinite(time)||time<first||time>now)continue;
+   seen.add(m.id);
+   if(!subjects.has(m.subject))subjects.set(m.subject,[]);
+   subjects.get(m.subject).push({id:m.id,sender,time,source});
+  }
+ }
+ const groups=[];
+ for(const [subject,rows] of subjects){
+  rows.sort((a,b)=>a.time-b.time);
+  const counts=new Map();let left=0,right=0;
+  const qualified=[];
+  for(const row of rows){
+   // A message must itself have another distinct sender within 24 hours;
+   // do not qualify a message merely because of a transitive chain.
+   while(right<rows.length&&rows[right].time<=row.time+MATCH_WINDOW){
+    const s=rows[right++].sender;counts.set(s,(counts.get(s)||0)+1);
+   }
+   while(left<right&&rows[left].time<row.time-MATCH_WINDOW){
+    const s=rows[left++].sender,n=counts.get(s)-1;if(n)counts.set(s,n);else counts.delete(s);
+   }
+   if(counts.size>=2)qualified.push(row);
+  }
+  const moving=qualified.filter(r=>r.source==='inbox');
+  if(!moving.length)continue;
+  const qualifiedDest=qualified.filter(r=>r.source==='destination');
+  groups.push({subject,senders:[...new Set(qualified.map(r=>r.sender))],inbox:moving,already:qualifiedDest.length,firstTime:qualified[0].time,lastTime:qualified.at(-1).time});
+ }
+ return groups.sort((a,b)=>b.lastTime-a.lastTime||a.subject.localeCompare(b.subject));
+}
+</script>
+<script id="logic">
+'use strict';
+const $=id=>document.getElementById(id);
+const base=new URL(location.href); base.search='';base.hash='';
+const redirect=new URL('index.html',new URL('.',base.href)).href;
+const hostedBase=new URL('.',base.href).href.replace(/\/$/,'');
+const authority='https://login.microsoftonline.com/consumers/oauth2/v2.0';
+const scopes='https://graph.microsoft.com/Mail.ReadWrite offline_access';
+const graphOrigin='https://graph.microsoft.com';
+const manifestTemplate="<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<OfficeApp xmlns=\"http://schemas.microsoft.com/office/appforoffice/1.1\"\n xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n xmlns:bt=\"http://schemas.microsoft.com/office/officeappbasictypes/1.0\"\n xsi:type=\"MailApp\">\n <Id>ed19b20f-449a-43cd-b330-f368da118ee0</Id>\n <Version>2.0.0.0</Version>\n <ProviderName>Grouped Emails</ProviderName>\n <DefaultLocale>en-US</DefaultLocale>\n <DisplayName DefaultValue=\"Grouped Emails\"/>\n <Description DefaultValue=\"Find emails within 24 hours with identical subjects from different senders.\"/>\n <IconUrl DefaultValue=\"__BASE__/icon-32.png\"/>\n <HighResolutionIconUrl DefaultValue=\"__BASE__/icon-80.png\"/>\n <Hosts><Host Name=\"Mailbox\"/></Hosts>\n <Requirements><Sets><Set Name=\"Mailbox\" MinVersion=\"1.1\"/></Sets></Requirements>\n <FormSettings><Form xsi:type=\"ItemRead\"><DesktopSettings>\n <SourceLocation DefaultValue=\"__BASE__/index.html\"/>\n <RequestedHeight>350</RequestedHeight>\n </DesktopSettings></Form></FormSettings>\n <Permissions>ReadItem</Permissions>\n <Rule xsi:type=\"RuleCollection\" Mode=\"Or\">\n <Rule xsi:type=\"ItemIs\" ItemType=\"Message\" FormType=\"Read\"/>\n </Rule>\n <DisableEntityHighlighting>false</DisableEntityHighlighting>\n <VersionOverrides xmlns=\"http://schemas.microsoft.com/office/mailappversionoverrides\" xsi:type=\"VersionOverridesV1_0\">\n <Requirements><bt:Sets DefaultMinVersion=\"1.3\"><bt:Set Name=\"Mailbox\"/></bt:Sets></Requirements>\n <Hosts><Host xsi:type=\"MailHost\"><DesktopFormFactor>\n <FunctionFile resid=\"App.Url\"/>\n <ExtensionPoint xsi:type=\"MessageReadCommandSurface\">\n <OfficeTab id=\"TabDefault\"><Group id=\"GroupedEmails.Group\">\n <Label resid=\"Group.Label\"/>\n <Control xsi:type=\"Button\" id=\"GroupedEmails.Open\">\n <Label resid=\"Button.Label\"/>\n <Supertip><Title resid=\"Button.Label\"/><Description resid=\"Button.Description\"/></Supertip>\n <Icon><bt:Image size=\"16\" resid=\"Icon.16\"/><bt:Image size=\"32\" resid=\"Icon.32\"/><bt:Image size=\"80\" resid=\"Icon.80\"/></Icon>\n <Action xsi:type=\"ShowTaskpane\"><SourceLocation resid=\"App.Url\"/></Action>\n </Control></Group></OfficeTab>\n </ExtensionPoint></DesktopFormFactor></Host></Hosts>\n <Resources>\n <bt:Images>\n <bt:Image id=\"Icon.16\" DefaultValue=\"__BASE__/icon-16.png\"/>\n <bt:Image id=\"Icon.32\" DefaultValue=\"__BASE__/icon-32.png\"/>\n <bt:Image id=\"Icon.80\" DefaultValue=\"__BASE__/icon-80.png\"/>\n </bt:Images>\n <bt:Urls><bt:Url id=\"App.Url\" DefaultValue=\"__BASE__/index.html\"/></bt:Urls>\n <bt:ShortStrings><bt:String id=\"Group.Label\" DefaultValue=\"Email tools\"/><bt:String id=\"Button.Label\" DefaultValue=\"Grouped Emails\"/></bt:ShortStrings>\n <bt:LongStrings><bt:String id=\"Button.Description\" DefaultValue=\"Find and move matching emails into Grouped Emails.\"/></bt:LongStrings>\n </Resources>\n </VersionOverrides>\n</OfficeApp>\n";
+let token=null,refresh=null,expiry=0,activeClient='',busy=false,preview=[],timer=null,dialog=null;
+const saved=(()=>{try{return JSON.parse(localStorage.getItem('grouped-emails-settings')||'{}')}catch{return{}}})();
+$('client').value=saved.client||'';$('folder').value=saved.folder||'Grouped Emails';$('hours').value=saved.hours||'48';$('exclusions').value=saved.exclusions||'';
+$('redirect').textContent=redirect;
+function settings(){return {client:$('client').value.trim(),folder:$('folder').value.trim(),hours:Number($('hours').value),exclusions:$('exclusions').value.trim()}}
+function save(){try{localStorage.setItem('grouped-emails-settings',JSON.stringify(settings()))}catch{}}
+function status(s){$('status').textContent=s}
+function log(s){const a=$('activity');if(a.textContent==='No activity yet.')a.textContent='';a.textContent=new Date().toLocaleTimeString()+' | '+s+'\n'+a.textContent.slice(0,16000)}
+function controls(){ $('scan').disabled=!token||busy;$('move').disabled=!token||busy||!preview.length;$('connect').disabled=busy||!!token;$('disconnect').hidden=!token;for(const id of ['client','folder','hours','exclusions','auto']) $(id).disabled=busy||(id==='client'&&!!token)}
+function clearPreview(){preview=[];render()}
+function render(){ $('groups').textContent=preview.length;$('count').textContent=preview.reduce((n,g)=>n+g.inbox.length,0);$('results').replaceChildren();if(!preview.length){const p=document.createElement('p');p.className='muted';p.textContent='No matching groups in the current preview.';$('results').append(p)}for(const g of preview){const div=document.createElement('div');div.className='group';const name=document.createElement('strong');name.textContent=g.subject;const meta=document.createElement('small');meta.textContent=g.inbox.length+' to move · '+g.senders.length+' senders · '+g.already+' already moved';const addresses=document.createElement('p');addresses.textContent=g.senders.join(', ');const dates=document.createElement('small');dates.textContent=new Date(g.firstTime).toLocaleString()+' — '+new Date(g.lastTime).toLocaleString()+'; each message has a distinct-sender match within 24h.';div.append(name,meta,addresses,dates);$('results').append(div)}controls()}
+function buildManifest(raw){
+ const u=new URL(raw);
+ if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||!u.hostname.includes('.')||/example\.(com|org|net)$|your-host|placeholder|__base__/i.test(u.hostname))throw Error('Enter the real HTTPS hosting URL, without query parameters or fragments.');
+ if(u.pathname.endsWith('/index.html'))u.pathname=u.pathname.slice(0,-10);
+ else if(!u.pathname.endsWith('/'))u.pathname+='/';
+ const root=u.href.replace(/\/$/,'');
+ const escaped=root.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;');
+ const xml=manifestTemplate.replaceAll('__BASE__',escaped);
+ if(xml.includes('__BASE__'))throw Error('Installer contains an unresolved URL.');
+ return {xml,redirect:new URL('index.html',root+'/').href};
+}
+function manifest(){const {xml}=buildManifest(hostedBase);const url=URL.createObjectURL(new Blob([xml],{type:'application/xml'}));const a=document.createElement('a');a.href=url;a.download='manifest.xml';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
+function b64(bytes){return btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','')}
+function random(){return b64(crypto.getRandomValues(new Uint8Array(32)))}
+function showDialog(url,onMessage,onClose){
+  Office.context.ui.displayDialogAsync(url,{height:65,width:50,displayInIframe:false},res=>{
+    if(res.status!==Office.AsyncResultStatus.Succeeded){onClose(new Error(res.error.message));return}
+    dialog=res.value;
+    dialog.addEventHandler(Office.EventType.DialogMessageReceived,args=>{if(args.origin&&args.origin!==location.origin)return;let msg;try{msg=JSON.parse(args.message)}catch{return}onMessage(msg)});
+    dialog.addEventHandler(Office.EventType.DialogEventReceived,args=>onClose(new Error('Sign-in dialog closed or failed ('+args.error+').')));
+  })
+}
+async function tokenRequest(params){
+ const response=await fetch(authority+'/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(params)});
+ const data=await response.json();if(!response.ok||!data.access_token)throw Error('Microsoft sign-in failed: '+(data.error_description||data.error||response.status));
+ token=data.access_token;refresh=data.refresh_token||refresh;expiry=Date.now()+Number(data.expires_in||3600)*1000;return token;
+}
+async function connect(){
+ if(busy)return;
+ const client=settings().client;if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(client)){status('Enter a valid Microsoft application client ID.');return}
+ if(base.protocol!=='https:'){status('Host this application over HTTPS first.');return}
+ if(!window.Office?.context?.ui?.displayDialogAsync){status('Install the XML and open this page inside Outlook to connect.');return}
+ busy=true;controls();save();status('Opening Microsoft sign-in…');
+ try{
+  const verifier=random()+random(),state=random(),challenge=b64(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
+  const u=new URL(redirect);u.search=new URLSearchParams({startAuth:'1',client,state,challenge}).toString();
+  let finished=false;
+  const stop=err=>{if(finished)return;finished=true;busy=false;controls();if(err)status(err.message)};
+  showDialog(u.href,async msg=>{
+   if(finished||msg.state!==state)return;
+   finished=true;if(dialog)dialog.close();dialog=null;
+   try{
+    if(msg.error)throw Error(msg.error);
+    if(!msg.code)throw Error('Microsoft did not return an authorization code.');
+    activeClient=client;
+    await tokenRequest({client_id:client,grant_type:'authorization_code',code:msg.code,redirect_uri:redirect,code_verifier:verifier,scope:scopes});
+    status('Connected to Microsoft. Preview or enable hourly moving.');log('Connected.');
+   }catch(e){token=null;refresh=null;status(e.message)}
+   finally{busy=false;controls()}
+  },stop);
+ }catch(e){busy=false;controls();status(e.message)}
+}
+async function getToken(){
+ if(token&&Date.now()<expiry-90000)return token;
+ if(!refresh)throw Error('Connect Microsoft again to continue.');
+ try{return await tokenRequest({client_id:activeClient,grant_type:'refresh_token',refresh_token:refresh,scope:scopes})}
+ catch(e){disconnect();throw Error('Session expired. Connect Microsoft again. '+e.message)}
+}
+function disconnect(){token=null;refresh=null;expiry=0;activeClient='';$('auto').checked=false;schedule();clearPreview();status('Disconnected.');controls()}
+async function api(path,method='GET',body){
+ const u=new URL(path,graphOrigin+'/v1.0/');
+ if(u.origin!==graphOrigin||!u.pathname.startsWith('/v1.0/'))throw Error('Unexpected Graph URL.');
+ const headers={Authorization:'Bearer '+await getToken(),'Content-Type':'application/json',Prefer:'IdType="ImmutableId"'};
+ const r=await fetch(u,{method,headers,body:body===undefined?undefined:JSON.stringify(body)});
+ if(!r.ok){let msg='';try{msg=(await r.json()).error?.message||''}catch{};const e=Error('Graph '+r.status+': '+msg);e.code=r.status;throw e}
+ return r.status===204?{}:await r.json();
+}
+async function pages(path){
+ const all=[];let next=path;let count=0;
+ while(next){if(++count>1000)throw Error('Mailbox scan exceeded safety page limit. No messages moved.');const result=await api(next);all.push(...(result.value||[]));next=result['@odata.nextLink']}
+ return all;
+}
+async function findDestination(name){
+ const rows=await pages('me/mailFolders?$select=id,displayName&$top=100');
+ const candidates=rows.filter(f=>f.displayName.toLowerCase()===name.toLowerCase());
+ if(candidates.length>1)throw Error('Multiple destination folders have that name. Choose a unique top-level folder.');
+ return candidates[0]||null;
+}
+async function snapshot(){
+ const s=settings();if(!s.folder||s.folder.toLowerCase()==='inbox')throw Error('Choose a destination other than Inbox.');
+ parseExclusions(s.exclusions);const now=Date.now();if(!Number.isInteger(s.hours)||s.hours<24||s.hours>720)throw Error('Invalid search window.');
+ const start=new Date(now-s.hours*HOUR).toISOString(),end=new Date(now).toISOString();
+ const select='id,subject,sender,receivedDateTime,parentFolderId';
+ const query=new URLSearchParams({'$select':select,'$filter':'receivedDateTime ge '+start+' and receivedDateTime lt '+end,'$top':'100'}).toString();
+ const inboxFolder=await api('me/mailFolders/inbox?$select=id');
+ const dest=await findDestination(s.folder);
+ if(dest?.id===inboxFolder.id)throw Error('Source and destination must differ.');
+ const [inbox,already]=await Promise.all([pages('me/mailFolders/inbox/messages?'+query),dest?pages('me/mailFolders/'+encodeURIComponent(dest.id)+'/messages?'+query):Promise.resolve([])]);
+ return {groups:planMatches(inbox,already,now,s.hours,s.exclusions),dest,inboxId:inboxFolder.id,settings:s};
+}
+async function run(move=false,automatic=false){
+ if(busy||!token)return;busy=true;controls();status(move?'Rechecking matches before moving…':'Scanning folders…');
+ try{
+  const snap=await snapshot();preview=snap.groups;render();
+  const count=preview.reduce((n,g)=>n+g.inbox.length,0);log('Scan: '+count+' messages in '+preview.length+' groups.');
+  if(!move||!count){status(count+' matching messages found.');return}
+  let dest=snap.dest;if(!dest)dest=await api('me/mailFolders','POST',{displayName:snap.settings.folder});
+  let moved=0,skipped=0,failed=0;
+  // Only move current inbox items still matching the exact previewed metadata.
+  for(const g of preview){for(const m of g.inbox){
+   try{
+    const current=await api('me/messages/'+encodeURIComponent(m.id)+'?$select=id,parentFolderId,subject,sender,receivedDateTime');
+    if(current.parentFolderId!==snap.inboxId||current.subject!==g.subject||Date.parse(current.receivedDateTime)!==m.time||normalizeSender(current)!==m.sender||isExcluded(normalizeSender(current),parseExclusions(snap.settings.exclusions))){skipped++;continue}
+    await api('me/messages/'+encodeURIComponent(m.id)+'/move','POST',{destinationId:dest.id});moved++;
+   }catch(e){failed++;log('Move failed: '+e.message);if([401,403,429,503].includes(e.code))throw Error('Stopped after '+moved+' moves; '+e.message+'. Next scan will reconcile remaining items.')}
+  }}
+  status('Moved '+moved+' · skipped '+skipped+' · failed '+failed+'.');log((automatic?'Hourly':'Manual')+' move: '+moved+' moved, '+skipped+' skipped, '+failed+' failed.');clearPreview();
+ }catch(e){status(e.message);log(e.message);clearPreview()}
+ finally{busy=false;controls()}
+}
+function schedule(){if(timer)clearInterval(timer);timer=null;if($('auto').checked&&token){timer=setInterval(()=>run(true,true),3600000);log('Hourly processing enabled while pane is open.')}else if($('auto').checked){$('auto').checked=false;status('Connect first, then enable hourly processing.')}}
+for(const id of ['client','folder','hours','exclusions'])$(id).addEventListener('change',()=>{save();clearPreview()});
+$('download').onclick=()=>{try{manifest()}catch(e){status(e.message)}};
+$('connect').onclick=connect;$('disconnect').onclick=disconnect;$('scan').onclick=()=>run();$('move').onclick=()=>{if(confirm('Move all currently qualifying messages from Inbox to '+settings().folder+'? The scan will be refreshed first.'))run(true)};
+$('auto').onchange=()=>{if($('auto').checked&&!confirm('Allow automatic hourly moving of qualifying emails while this pane stays open?'))$('auto').checked=false;schedule()};
+const q=new URLSearchParams(location.search);
+if(q.get('startAuth')==='1'){
+ const u=new URL(authority+'/authorize');u.search=new URLSearchParams({client_id:q.get('client'),response_type:'code',redirect_uri:redirect,response_mode:'query',scope:scopes,state:q.get('state'),code_challenge:q.get('challenge'),code_challenge_method:'S256',prompt:'select_account'}).toString();
+ location.replace(u.href);
+}else if(q.has('code')||q.has('error')){
+ $('app').hidden=true;const payload={state:q.get('state'),code:q.get('code'),error:q.get('error_description')||q.get('error')};
+ history.replaceState({},'',redirect);
+ if(window.Office)Office.onReady(()=>{Office.context.ui.messageParent(JSON.stringify(payload),{targetOrigin:location.origin});});
+}else controls();
+</script>
+</body>
+</html>
