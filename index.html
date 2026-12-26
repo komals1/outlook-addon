@@ -53,7 +53,10 @@ body { margin: 0; }
 #organizer #exportText,#organizer #clipboardFallback,#organizer #output {font:11px/1.65 "SF Mono",Consolas,monospace;overflow-wrap:anywhere}
 #organizer #exportText,#organizer #clipboardFallback {margin-top:10px}
 #organizer #output {white-space:pre-wrap;max-height:600px;overflow:auto;background:var(--input);color:var(--text);border-radius:10px;padding:12px;margin:0 12px 12px}
-#organizer #status,#organizer #ruleStatus {overflow-wrap:anywhere}
+#organizer #status,#organizer #ruleStatus,#organizer #folderRuleStatus {overflow-wrap:anywhere}
+#organizer #folderRuleAddresses {font:11px/1.6 "SF Mono",Consolas,monospace;margin-top:10px}
+#organizer .folder-summary {display:flex;gap:16px;flex-wrap:wrap;margin:12px 0;color:var(--muted)}
+#organizer .folder-summary b {color:var(--text);font-size:16px;display:block}
 @media(max-width:305px){#organizer{padding:10px}#organizer .buttons{grid-template-columns:1fr}}
 @media(prefers-color-scheme:dark){#organizer{--bg:#111114;--card:#222225;--input:#303034;--text:#f5f5f7;--muted:#b5b5bc;--line:#ffffff1f;--blue:#5aa5ff;--green:#55d981;--red:#ff777b;color-scheme:dark}#organizer button.primary,#organizer .icon{color:#101014}}
 @media(prefers-reduced-motion:reduce){#organizer .switch::before{transition:none}}
@@ -131,6 +134,25 @@ body { margin: 0; }
       <small>Turning off sync does not disable an existing Outlook rule. Manage its enabled state in Outlook.</small>
     </div>
   </section>
+  <h2>Folder sender rules</h2>
+  <section class="panel field">
+    <label for="ruleFolder">Choose a destination folder</label>
+    <select id="ruleFolder" disabled><option value="">Load your folders first</option></select>
+    <button id="loadRuleFolders" class="wide">Load / Refresh Mail Folders</button>
+    <small>Reads all messages in the selected folder, learns unique From addresses only, and creates or updates one compatible Inbox rule to move future messages there.</small>
+    <div class="buttons">
+      <button id="previewFolderRule" disabled>Preview Addresses</button>
+      <button id="applyFolderRule" class="primary" disabled>Scan &amp; Create / Update Rule</button>
+    </div>
+    <div class="folder-summary" aria-live="polite">
+      <span><b id="folderScanned">0</b>Emails scanned</span>
+      <span><b id="folderAddressCount">0</b>Unique addresses</span>
+      <span><b id="folderRuleCount">—</b>Addresses in rule</span>
+    </div>
+    <strong id="folderRuleStatus" role="status">Load folders to begin.</strong>
+    <textarea id="folderRuleAddresses" rows="7" readonly hidden aria-label="Unique sender addresses"></textarea>
+    <small>Existing addresses are retained. No domains, subject matching, or changes to existing messages. Once enabled, Outlook runs the rule even when this add-in is closed. Other rules may take priority.</small>
+  </section>
   <h2>Activity log</h2>
   <section class="panel">
     <label class="row"><span>Show all matching emails<small>Otherwise show first 100</small></span><input id="showAll" type="checkbox" class="switch"></label>
@@ -147,6 +169,7 @@ Office.onReady(function () {
     var SELECT = "?$select=id,subject,sender,from,receivedDateTime,toRecipients,ccRecipients&$top=100";
     var busy = false, paused = false, mode = "", timer = null, preview = null, last = null;
     var storageError = false;
+    var ruleFolders = [];
     var $ = function (id) { return document.getElementById(id); };
     var obj = function () { return Object.create(null); };
     var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
@@ -160,6 +183,10 @@ Office.onReady(function () {
             $(id).disabled = busy || (["preview","showKnown","exportSenders","clearKnown","syncRule"].indexOf(id)>=0 && !$("token").value.trim());
         });
         $("move").disabled = busy || $("auto").checked || !preview || !preview.matches.length;
+        var connected=!!$("token").value.trim();
+        $("loadRuleFolders").disabled=busy||!connected;
+        $("ruleFolder").disabled=busy||!connected||!ruleFolders.length;
+        $("previewFolderRule").disabled=$("applyFolderRule").disabled=busy||!connected||!$("ruleFolder").value;
     }
     function setBusy(b) { busy=b; buttons(); }
     function token() {
@@ -333,6 +360,136 @@ Office.onReady(function () {
         }catch(e){pause("Stopped: "+e.message);if(r){r.notes.push("ERROR: "+e.message);display(r);}else log(e.message);}
         finally{mode="";setBusy(false);schedule();}
     }
+    // Folder-specific exact-address rules. Kept independent of the junk domain database.
+    function folderStatus(s){$("folderRuleStatus").textContent=s;}
+    function resetFolderResult(){
+        count("folderScanned",0);count("folderAddressCount",0);
+        $("folderRuleCount").textContent="—";
+        $("folderRuleAddresses").value="";$("folderRuleAddresses").hidden=true;
+    }
+    function resetRuleFolders(){
+        ruleFolders=[];$("ruleFolder").replaceChildren(new Option("Load your folders first",""));
+        resetFolderResult();folderStatus("Load folders to begin.");
+    }
+    async function listRuleFolders(t){
+        var inbox=await graph(t,"me/mailFolders/inbox?$select=id");
+        var query="?$select=id,displayName,childFolderCount&$top=100";
+        var seen=obj(),out=[];
+        async function visit(route,parent){
+            var folders=await all(t,route+query);
+            folders.sort(function(a,b){return String(a.displayName).localeCompare(String(b.displayName));});
+            for(var i=0;i<folders.length;i++){
+                var f=folders[i];if(!f.id||seen[f.id])continue;seen[f.id]=1;
+                if(String(f["@odata.type"]||"").toLowerCase().endsWith("mailsearchfolder"))continue;
+                var path=parent?parent+" / "+f.displayName:f.displayName;
+                if(f.id!==inbox.id)out.push({id:f.id,path:path});
+                if(f.childFolderCount>0)await visit("me/mailFolders/"+encodeURIComponent(f.id)+"/childFolders",path);
+            }
+        }
+        await visit("me/mailFolders","");
+        return out;
+    }
+    async function loadRuleFolders(){
+        if(busy)return;setBusy(true);
+        var selected=$("ruleFolder").value;
+        resetRuleFolders();folderStatus("Loading Outlook folders...");
+        try{
+            ruleFolders=await listRuleFolders(token());
+            $("ruleFolder").replaceChildren(new Option("Select a folder",""));
+            ruleFolders.forEach(function(f){$("ruleFolder").add(new Option(f.path,f.id));});
+            if(ruleFolders.some(function(f){return f.id===selected;}))$("ruleFolder").value=selected;
+            folderStatus(ruleFolders.length+" folders available. Select one.");
+        }catch(e){folderStatus("Could not load folders: "+e.message);}
+        finally{setBusy(false);}
+    }
+    function exactRuleTerms(r){
+        var a=r.conditions&&r.conditions.fromAddresses;
+        return Array.isArray(a)?a.map(field).filter(Boolean):[];
+    }
+    function compatibleFolderRule(r,f){
+        var terms=r.conditions&&r.conditions.fromAddresses;
+        return r.displayName!==RULE&&r.actions&&r.actions.moveToFolder===f.id&&
+            Array.isArray(terms)&&terms.length>0&&terms.every(function(x){return !!field(x);})&&
+            onlyFields(r.conditions,["fromAddresses"])&&onlyFields(r.exceptions,[])&&
+            onlyFields(r.actions,["moveToFolder","stopProcessingRules"]);
+    }
+    function ruleRecipients(addresses){return addresses.map(function(a){return {emailAddress:{address:a}};});}
+    async function syncFolderRule(t,f,addresses){
+        folderStatus("Checking existing Inbox rules...");
+        var rules=await all(t,RULES);
+        var eligible=rules.filter(function(r){return compatibleFolderRule(r,f);});
+        if(eligible.length>1)throw Error("Multiple compatible rules already target this folder. Keep only one in Outlook before syncing.");
+        var existing=eligible[0]||null;
+        if(existing&&existing.isReadOnly)throw Error("The matching rule is read-only. No rule was changed.");
+        var old=existing?sortedUnique(exactRuleTerms(existing)):[];
+        var terms=sortedUnique(old.concat(addresses));
+        if(!terms.length)throw Error("No usable sender addresses. No rule was changed.");
+        var conflicts=obj(),otherRules=[];
+        rules.forEach(function(r){
+            if(!r.isEnabled||!r.actions||!r.actions.moveToFolder||r.actions.moveToFolder===f.id)return;
+            var overlap=exactRuleTerms(r).filter(function(a){return terms.indexOf(a)>=0;});
+            if(overlap.length){overlap.forEach(function(a){conflicts[a]=1;});otherRules.push(r.displayName||"Unnamed rule");}
+        });
+        if(otherRules.length)throw Error("Some addresses already move to another folder ("+Object.keys(conflicts).length+" overlapping). Resolve these rules first: "+otherRules.join(", ")+". No rule was changed.");
+        var conditions={fromAddresses:ruleRecipients(terms)},saved,verb;
+        if(existing){
+            if(JSON.stringify(old)===JSON.stringify(terms)){saved=existing;verb="Already up to date";}
+            else{
+                saved=await graph(t,RULES+"/"+encodeURIComponent(existing.id),"PATCH",{conditions:conditions});
+                verb="Updated existing rule";
+            }
+        }else{
+            var nameBase=("Folder senders - "+f.path).slice(0,220),name=nameBase,n=2;
+            while(rules.some(function(r){return r.displayName===name;}))name=nameBase+" ("+(n++)+")";
+            var seq=1;rules.forEach(function(r){seq=Math.max(seq,Number(r.sequence||0)+1);});
+            saved=await graph(t,RULES,"POST",{displayName:name,sequence:seq,isEnabled:true,
+                conditions:conditions,actions:{moveToFolder:f.id,stopProcessingRules:true}});
+            verb="Created rule";
+        }
+        // Read the saved rule back rather than assuming the server accepted every address.
+        if(!saved||!saved.id)throw Error("Rule response did not include an ID. Check Outlook Rules before retrying.");
+        var confirmed=await graph(t,RULES+"/"+encodeURIComponent(saved.id));
+        var finalTerms=sortedUnique(exactRuleTerms(confirmed));
+        count("folderRuleCount",finalTerms.length);
+        if(!compatibleFolderRule(confirmed,f)||JSON.stringify(finalTerms)!==JSON.stringify(terms)){
+            throw Error("Outlook returned different rule conditions or addresses. Review the saved rule in Outlook.");
+        }
+        folderStatus(verb+": "+confirmed.displayName+". "+finalTerms.length+" exact addresses."+
+            (confirmed.isEnabled?" Rule enabled.":" Rule is disabled; enable it in Outlook."));
+        var line="[Folder sender rule] "+$("folderRuleStatus").textContent+" → "+f.path;
+        $("output").textContent=$("output").textContent+"\n"+line;
+    }
+    async function folderRuleAction(apply){
+        if(busy)return;
+        var f=ruleFolders.find(function(x){return x.id===$("ruleFolder").value;});
+        if(!f)return;setBusy(true);resetFolderResult();
+        try{
+            var t=token(),path="me/mailFolders/"+encodeURIComponent(f.id)+"/messages?$select=id,from,sender&$top=100";
+            var seen=obj(),senders=obj(),total=0,missing=0,pages=obj();
+            folderStatus("Reading "+f.path+"...");
+            while(path){
+                if(pages[path])throw Error("Repeated pagination URL.");pages[path]=1;
+                var page=await graph(t,path);
+                if(!page||!Array.isArray(page.value))throw Error("Invalid Graph response.");
+                page.value.forEach(function(m){
+                    if(!m.id||seen[m.id])return;seen[m.id]=1;total++;
+                    // The visible From address is what the rule's fromAddresses predicate matches.
+                    var a=field(m.from)||field(m.sender);
+                    if(a)senders[a]=1;else missing++;
+                });
+                count("folderScanned",total);count("folderAddressCount",Object.keys(senders).length);
+                folderStatus("Reading "+f.path+": "+total+" emails...");
+                path=page["@odata.nextLink"]||null;
+            }
+            var addresses=Object.keys(senders).sort();
+            $("folderRuleAddresses").value=addresses.join("\n");$("folderRuleAddresses").hidden=!addresses.length;
+            if(!addresses.length){folderStatus("No valid sender addresses. No rule was changed.");return;}
+            if(!apply){folderStatus("Preview: "+addresses.length+" unique addresses"+(missing?", "+missing+" emails without a usable sender":"")+". No rule changed.");return;}
+            await syncFolderRule(t,f,addresses);
+        }catch(e){
+            folderStatus("Folder rule error: "+e.message+(e.status===401||e.status===403?" Check Mail.ReadWrite and MailboxSettings.ReadWrite; paste a fresh token.":""));
+        }finally{setBusy(false);}
+    }
     // Manual sync can run without moving messages.
     async function manualSync(){
         if(busy)return;setBusy(true);
@@ -365,7 +522,7 @@ Office.onReady(function () {
         if(ok){f.hidden=true;$("copyStatus").textContent=label+" copied.";}
         else{f.focus();f.select();f.setSelectionRange(0,text.length);$("copyStatus").textContent="Clipboard blocked. Press Ctrl+C to copy "+label+".";}
     }
-    $("token").oninput=function(){cancelTimer();preview=last=null;["statScanned","statMatches","statAddresses","statRecipients","statDomains","statMoved"].forEach(function(id){count(id,0);});$("ruleCount").textContent="—";ruleStatus("Not checked yet.");$("exportPanel").hidden=true;if(!$("token").value.trim()){pause("Waiting for token.");return;}$("auto").checked=true;buttons();status("Token received. Starting...");timer=setTimeout(waitRun,1000);};
+    $("token").oninput=function(){cancelTimer();resetRuleFolders();preview=last=null;["statScanned","statMatches","statAddresses","statRecipients","statDomains","statMoved"].forEach(function(id){count(id,0);});$("ruleCount").textContent="—";ruleStatus("Not checked yet.");$("exportPanel").hidden=true;if(!$("token").value.trim()){pause("Waiting for token.");return;}$("auto").checked=true;buttons();status("Token received. Starting...");timer=setTimeout(waitRun,1000);};
     $("auto").onchange=function(){cancelTimer();if($("auto").checked&&$("token").value.trim())waitRun();else pause("Automatic processing paused.");};
     $("preview").onclick=function(){pause();run("preview");};
     $("move").onclick=function(){run("move");};
@@ -379,6 +536,10 @@ Office.onReady(function () {
     $("copySenders").onclick=function(){copy($("exportText").value,"All addresses and domains");};
     $("copyDomains").onclick=function(){copy($("copyDomains").dataset.domains||"","Domains only");};
     $("syncRule").onclick=manualSync;
+    $("loadRuleFolders").onclick=loadRuleFolders;
+    $("ruleFolder").onchange=function(){resetFolderResult();folderStatus($("ruleFolder").value?"Ready to scan the selected folder.":"Select a folder.");buttons();};
+    $("previewFolderRule").onclick=function(){folderRuleAction(false);};
+    $("applyFolderRule").onclick=function(){folderRuleAction(true);};
     loadSettings();$("auto").checked=false;buttons();status("Paste your token to begin.");
 });
 </script>
