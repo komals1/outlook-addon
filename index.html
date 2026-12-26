@@ -63,38 +63,60 @@ body { margin: 0; }
 @media(max-width:305px){#organizer{padding:10px}#organizer .buttons{grid-template-columns:1fr}}
 @media(prefers-color-scheme:dark){#organizer{--bg:#111114;--card:#222225;--input:#303034;--text:#f5f5f7;--muted:#b5b5bc;--line:#ffffff1f;--blue:#5aa5ff;--green:#55d981;--red:#ff777b;color-scheme:dark}#organizer button.primary,#organizer .icon{color:#101014}}
 @media(prefers-reduced-motion:reduce){#organizer .switch::before{transition:none}}
+#organizer {max-width:740px;margin:0 auto;padding:16px}
+#organizer .auto-start {padding:12px 0 2px}
+#organizer .connection-title {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
+#organizer .connection-title label {font-size:12px;font-weight:650}
+#organizer .chip {white-space:nowrap;font-size:10px;padding:4px 8px;border-radius:99px;background:var(--input);color:var(--muted)}
+#organizer .chip.connected {color:var(--green)}
+#organizer .chip.error {color:var(--red)}
+#organizer .tabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;border-radius:13px;background:var(--input);border:1px solid var(--line);margin:0 0 15px;position:sticky;top:0;z-index:2}
+#organizer .tabs button {padding:8px 4px;min-height:40px;font-size:11px;line-height:1.3;background:transparent;color:var(--muted)}
+#organizer .tabs button[aria-pressed=true] {background:var(--card);color:var(--blue);box-shadow:0 1px 4px #0002}
+#organizer .advanced summary {padding:13px 14px;cursor:pointer;font-weight:650;color:var(--text)}
+#organizer .advanced summary small {display:inline;margin-left:5px;font-weight:400}
+#organizer .advanced[open] summary {border-bottom:1px solid var(--line)}
+#organizer .inline-heading {font-weight:700;border-top:1px solid var(--line);margin-top:15px;padding-top:13px}
+#organizer .activity pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;background:var(--input);font:11px/1.6 "SF Mono",Consolas,monospace;border-radius:10px;margin:0 12px 12px;padding:12px}
+#organizer .activity .row button {min-height:31px;padding:6px 10px}
+#organizer #globalStatus {color:var(--blue);font-weight:600}
+#organizer .result-panel {margin-top:10px}
+#organizer h2 {font-size:13px;letter-spacing:0;color:var(--muted)}
+@media(max-width:305px){#organizer{padding:10px}.connection-title{flex-wrap:wrap}}
 </style>
 </head>
 <body>
 <div id="organizer">
-  <header><div><h1>JunkEmail</h1><small id="mainRoute">Junk Email → JunkEmail</small></div><span class="icon">✉</span></header>
-  <section class="panel field">
-    <label for="token">Microsoft Graph access token</label>
+  <header><div><h1>JunkEmail</h1><small>Outlook mail organizer</small></div><span class="icon" aria-hidden="true">✉</span></header>
+  <section class="panel field connection">
+    <div class="connection-title"><label for="token">Microsoft Graph access token</label><span id="connectionBadge" class="chip">Not connected</span></div>
     <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste access token">
-    <small>Pasting starts automatic scanning and moving for the selected scan history (30 days by default). Set exclusions first.</small>
-    <div class="buttons">
-      <button id="preview" class="primary">Scan &amp; Preview</button>
-      <button id="move" disabled>Move Matching Emails</button>
+    <small id="connectionStatus" role="status">Enter a token with Mail.ReadWrite and MailboxSettings.ReadWrite.</small>
+    <label class="row auto-start"><span>Start junk cleanup on token entry<small>Default: last 30 days</small></span><input id="autoStart" type="checkbox" class="switch" checked></label>
+    <div class="buttons connection-actions">
+      <button id="loadMainFolders" disabled>Load / Refresh Folders</button>
+      <button id="disconnect" disabled>Disconnect</button>
     </div>
+    <small id="folderLoadStatus" role="status">Load folders to use custom sources and destinations.</small>
+    <small id="globalStatus" role="status" hidden></small>
   </section>
-  <section class="panel">
-    <label class="row"><span>Automatic processing<small id="autoHistory">Scan and move every hour · Last 30 days</small></span><input id="auto" type="checkbox" class="switch"></label>
-    <div class="field divider">
-      <strong id="status" role="status">Waiting for access token.</strong>
-      <progress id="progress" value="0" max="100"></progress>
-      <small id="nextRun">Not scheduled</small>
-    </div>
-  </section>
-  <h2>Matching settings</h2>
-  <section class="panel">
-    <div class="field"><label for="mainSource">Source folder</label>
+  <nav class="tabs" aria-label="Organizer sections">
+    <button id="tabJunk" aria-controls="viewJunk" aria-pressed="true">Junk cleanup</button>
+    <button id="tabFolder" aria-controls="viewFolder" aria-pressed="false">Folder rules</button>
+    <button id="tabSaved" aria-controls="viewSaved" aria-pressed="false">Saved senders</button>
+  </nav>
+  <main>
+  <div id="viewJunk">
+    <h2>Junk cleanup</h2>
+    <section class="panel">
+      <label class="row"><span>Automatic processing<small id="autoHistory">Scan and move every hour · Last 30 days</small></span><input id="auto" type="checkbox" class="switch"></label>
+    <div class="field divider"><label for="mainSource">Source folder</label>
       <select id="mainSource">
         <option value="junkemail" selected>Junk Email (default)</option>
         <option value="inbox">Inbox</option>
       </select>
-      <button id="loadMainFolders" class="wide">Load / Refresh Mail Folders</button>
       <small id="mainSourceStatus">Move matching emails from Junk Email to its JunkEmail subfolder.</small>
-      <small>Changing the source pauses automatic processing. Preview first or explicitly switch automation back on. This tool treats matches as junk.</small>
+      <small>Changing the source pauses automation. Matches are treated as junk.</small>
     </div>
     <div class="field divider"><label for="scanHistory">Scan history</label>
       <select id="scanHistory">
@@ -103,6 +125,8 @@ body { margin: 0; }
       </select>
       <small>Limits the selected source and previously grouped emails retrieved during automatic processing and manual scans. Saved senders and domains are retained.</small>
     </div>
+      <details class="divider advanced">
+        <summary>Matching settings <small id="matchSummary">Previous, same and following day</small></summary>
     <div class="field divider"><label for="days">Matching period</label>
       <select id="days">
         <option value="-1">No date restriction</option>
@@ -116,8 +140,20 @@ body { margin: 0; }
       <small>Exact subject, different sender addresses.</small>
     </div>
     <div class="field divider"><label for="exclude">Excluded addresses and domains</label><textarea id="exclude" rows="3" placeholder="linkedin.com, bestbuy.ca"></textarea><small>Exclusions take priority.</small></div>
-    <label class="row divider"><span>Learn from matches<small>Save addresses and domains</small></span><input id="learn" type="checkbox" class="switch" checked></label>
-  </section>
+    <label class="row divider"><span>Learn from matches<small>Remember addresses and domains after moving</small></span><input id="learn" type="checkbox" class="switch" checked></label>
+      </details>
+      <div class="field divider">
+      <small id="mainActionHint">Preview identifies matches without moving or learning them. Manual moves use only previewed messages.</small>
+      <div class="buttons"><button id="preview">Scan &amp; Preview</button><button id="move" class="primary" disabled>Move Previewed Emails</button></div>
+      <button id="openSaved" class="wide">Manage saved senders &amp; domain rule</button>
+      </div>
+      <div class="field divider">
+        <strong id="mainRoute">Junk Email → JunkEmail</strong>
+        <small id="status" role="status">Waiting for access token.</small>
+        <progress id="progress" value="0" max="100"></progress>
+        <small id="nextRun">Not scheduled</small>
+      </div>
+    </section>
   <h2>Scan results</h2>
   <div class="stats">
     <div class="stat"><small>Emails scanned</small><strong id="statScanned">0</strong></div>
@@ -127,37 +163,18 @@ body { margin: 0; }
     <div class="stat"><small>Saved domains</small><strong id="statDomains">0</strong></div>
     <div class="stat"><small>Moved this scan</small><strong id="statMoved">0</strong></div>
   </div>
-  <h2>Sender database</h2>
-  <section class="panel">
-    <button id="showKnown" class="nav">JunkEmail Senders List <span>›</span></button>
-    <button id="exportSenders" class="nav divider">Export folder senders &amp; domains <span>›</span></button>
-    <button id="clearKnown" class="nav danger divider">Clear local sender list</button>
-    <div id="clearConfirm" class="field divider" hidden><small>Clear the local list? The Outlook rule and moved emails will remain.</small><div class="buttons"><button id="cancelClear">Cancel</button><button id="confirmClear" class="danger">Clear list</button></div></div>
-    <div id="exportPanel" class="field divider" hidden>
-      <strong id="exportSummary"></strong>
-      <textarea id="exportText" rows="8" readonly></textarea>
-      <button id="copySenders" class="primary wide">Copy All Senders &amp; Domains</button>
-      <button id="copyDomains" class="wide">Copy Domains Only (@)</button>
-      <textarea id="clipboardFallback" rows="6" readonly hidden></textarea>
-      <small id="copyStatus" role="status"></small>
-    </div>
-  </section>
-  <h2>Outlook rule</h2>
-  <section class="panel">
-    <label class="row"><span>Auto-sync saved domains<small>Maintain one Inbox rule</small></span><input id="ruleAuto" type="checkbox" class="switch" checked></label>
-    <div class="field divider">
-      <strong>JunkEmail - Learned Domains</strong>
-      <small id="ruleStatus" role="status">Not checked yet.</small>
-      <small>Domains in rule: <b id="ruleCount">—</b></small>
-      <button id="syncRule" class="primary wide">Create / Update Outlook Rule</button>
-      <small>Turning off sync does not disable an existing Outlook rule. Manage its enabled state in Outlook.</small>
-    </div>
-  </section>
+    <section class="panel result-panel">
+      <label class="row"><span>Show all matching emails<small>Otherwise show first 100</small></span><input id="showAll" type="checkbox" class="switch"></label>
+      <pre id="output" tabindex="0">No scan results yet.</pre>
+    </section>
+  </div>
+  <div id="viewFolder" hidden>
   <h2>Folder sender rules</h2>
   <section class="panel field">
     <label for="ruleFolder">Choose a destination folder</label>
     <select id="ruleFolder" disabled><option value="">Load your folders first</option></select>
-    <button id="loadRuleFolders" class="wide">Load / Refresh Mail Folders</button>
+    <small>Choose a folder from your mailbox; load folders above if the list is empty.</small>
+    <div class="inline-heading">Learn senders &amp; maintain rule</div>
     <label class="spaced" for="folderHistory">Sender learning period</label>
     <select id="folderHistory">
       <option value="30" selected>Last 30 days (1 month)</option>
@@ -186,7 +203,7 @@ body { margin: 0; }
       <option value="junkemail">Junk Email only</option>
       <option value="both">Inbox + Junk Email</option>
     </select>
-    <small>Choose Inbox, Junk Email, both, or any other loaded folder, including nested folders.</small>
+    <small>Inbox, Junk Email, both, or a loaded folder.</small>
     <label class="spaced" for="backfillHistory">Existing email period</label>
     <select id="backfillHistory">
       <option value="30" selected>Last 30 days (1 month)</option>
@@ -206,10 +223,43 @@ body { margin: 0; }
     <textarea id="backfillList" rows="7" readonly hidden aria-label="Matching existing email senders"></textarea>
     <small>Only the selected source is searched. This directly moves messages while the add-in is open; it does not bypass Microsoft's spam filter for future mail. No emails are deleted.</small>
   </section>
-  <h2>Activity log</h2>
+  </div>
+  <div id="viewSaved" hidden>
+  <h2>Sender database</h2>
   <section class="panel">
-    <label class="row"><span>Show all matching emails<small>Otherwise show first 100</small></span><input id="showAll" type="checkbox" class="switch"></label>
-    <pre id="output" tabindex="0">Ready.</pre>
+    <button id="showKnown" class="nav">View saved senders <span>›</span></button>
+    <button id="exportSenders" class="nav divider">Read all grouped folder senders &amp; domains <span>›</span></button>
+    <button id="refreshKnown" class="nav divider">Refresh saved list from grouped folder <span>›</span></button>
+    <button id="clearKnown" class="nav danger divider">Clear local sender list</button>
+    <div id="clearConfirm" class="field divider" hidden><small>Clear the local list? The Outlook rule and moved emails remain. Future scans can learn those senders again.</small><div class="buttons"><button id="cancelClear">Cancel</button><button id="confirmClear" class="danger">Clear list</button></div></div>
+    <div class="field divider"><small id="databaseStatus" role="status">View the saved list or read the entire JunkEmail folder.</small></div>
+    <div id="exportPanel" class="field divider" hidden>
+      <strong id="exportSummary"></strong>
+      <textarea id="exportText" rows="8" readonly></textarea>
+      <button id="copySenders" class="primary wide">Copy All Senders &amp; Domains</button>
+      <button id="copyAddresses" class="wide">Copy Addresses Only</button>
+      <button id="copyDomains" class="wide">Copy Domains Only (@)</button>
+      <textarea id="clipboardFallback" rows="6" readonly hidden></textarea>
+      <small id="copyStatus" role="status"></small>
+    </div>
+  </section>
+  <h2>Junk domain rule</h2>
+  <section class="panel">
+    <label class="row"><span>Auto-sync saved domains<small>After junk processing · one Inbox rule</small></span><input id="ruleAuto" type="checkbox" class="switch" checked></label>
+    <div class="field divider">
+      <strong>JunkEmail - Learned Domains</strong>
+      <small id="ruleStatus" role="status">Not checked yet.</small>
+      <small>Domains in rule: <b id="ruleCount">—</b></small>
+      <button id="syncRule" class="primary wide">Sync Learned Domains Now</button>
+      <small>Turning off sync does not disable an existing Outlook rule. Manage its enabled state in Outlook.</small>
+    </div>
+  </section>
+  </div>
+  </main>
+  <h2>Activity log</h2>
+  <section class="panel activity">
+    <div class="row"><span>Recent operations</span><button id="clearActivity">Clear log</button></div>
+    <pre id="activityLog" tabindex="0" role="log">Ready.</pre>
   </section>
 </div>
 <script>
@@ -222,29 +272,51 @@ Office.onReady(function () {
     var SELECT = "?$select=id,subject,sender,from,receivedDateTime,toRecipients,ccRecipients,parentFolderId&$top=100";
     var busy = false, paused = false, mode = "", timer = null, preview = null, last = null;
     var storageError = false;
-    var ruleFolders = [], backfillPlan = null;
+    var ruleFolders = [], backfillPlan = null, tokenState="empty", activeView="junk", activity=[];
     var $ = function (id) { return document.getElementById(id); };
     var obj = function () { return Object.create(null); };
     var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
-    function status(s) { $("status").textContent = s; }
-    function ruleStatus(s) { $("ruleStatus").textContent = s; }
+    function status(s) { $("status").textContent = s; if(busy&&mode)globalStatus(s); }
+    function eventLog(message){
+        activity.push(new Date().toLocaleTimeString()+"  "+message);
+        if(activity.length>200)activity.shift();
+        $("activityLog").textContent=activity.join("\n");
+    }
+    function connection(state,message){
+        tokenState=state;var b=$("connectionBadge");
+        b.textContent=state==="ready"?"Connected":state==="invalid"?"Token expired / invalid":state==="checking"?"Checking token":"Not connected";
+        b.className="chip"+(state==="ready"?" connected":state==="invalid"?" error":"");
+        if(message)$("connectionStatus").textContent=message;
+    }
+    function switchView(view){
+        activeView=view;
+        [["junk","Junk"],["folder","Folder"],["saved","Saved"]].forEach(function(x){
+            $("view"+x[1]).hidden=x[0]!==view;$("tab"+x[1]).setAttribute("aria-pressed",String(x[0]===view));
+        });
+        if(view==="folder"&&validToken()&&!busy&&!ruleFolders.length)loadRuleFolders();
+    }
+    function validToken(){return !!$("token").value.trim()&&tokenState!=="invalid";}
+    function globalStatus(s){$("globalStatus").hidden=!s;$("globalStatus").textContent=s||"";}
+    function diagnostic(e){return e.message+(e.status===401?" Paste a new access token.":e.status===403?" Check the Graph permissions: Mail.ReadWrite and MailboxSettings.ReadWrite.":"");}
+    function ruleStatus(s) { $("ruleStatus").textContent = s; if(busy&&!mode)globalStatus(s); }
     function log(s) { $("output").textContent = Array.isArray(s) ? s.join("\n") : String(s); }
     function progress(n) { $("progress").value = n; }
     function count(id,n) { $(id).textContent = Number(n).toLocaleString(); }
     function buttons() {
-        ["token","mainSource","scanHistory","days","exclude","learn","ruleAuto","preview","showKnown","exportSenders","clearKnown","syncRule","confirmClear"].forEach(function(id){
-            $(id).disabled = busy || (["preview","showKnown","exportSenders","clearKnown","syncRule"].indexOf(id)>=0 && !$("token").value.trim());
-        });
+        ["token","autoStart","mainSource","scanHistory","days","exclude","learn","ruleAuto"].forEach(function(id){$(id).disabled=busy;});
+        ["preview","showKnown","exportSenders","refreshKnown","clearKnown","syncRule","confirmClear","loadMainFolders"].forEach(function(id){$(id).disabled=busy||!validToken();});
+        $("disconnect").disabled=busy||!$("token").value.trim();
+        $("auto").disabled=!validToken()||(busy&&mode!=="auto");
+        ["copySenders","copyAddresses","copyDomains"].forEach(function(id){$(id).disabled=busy||$("exportPanel").hidden;});
         $("move").disabled = busy || $("auto").checked || !preview || !preview.matches.length;
-        var connected=!!$("token").value.trim();
-        $("loadRuleFolders").disabled=$("loadMainFolders").disabled=busy||!connected;
+        var connected=validToken();
         $("ruleFolder").disabled=busy||!connected||!ruleFolders.length;
         var folderReady=connected&&!!$("ruleFolder").value;
         $("previewFolderRule").disabled=$("applyFolderRule").disabled=busy||!folderReady;
         ["folderHistory","backfillSource","backfillHistory","previewBackfill"].forEach(function(id){$(id).disabled=busy||!folderReady;});
         $("moveBackfill").disabled=busy||!folderReady||!backfillPlan||!backfillPlan.matches.length;
     }
-    function setBusy(b) { busy=b; buttons(); }
+    function setBusy(b) { busy=b; globalStatus(b?"Operation in progress…":""); buttons(); }
     function token() {
         var t=$("token").value.trim().replace(/^Bearer\s+/i,"");
         if(!t) throw Error("Enter an access token.");
@@ -271,8 +343,11 @@ Office.onReady(function () {
         if(u.origin!=="https://graph.microsoft.com"||u.pathname.indexOf("/v1.0/")!==0||u.username||u.password)throw Error("Unsafe Graph URL.");
         for(var i=0;i<4;i++){
             var r=await fetch(u.href,{method:method,redirect:"error",headers:{Authorization:"Bearer "+t,"Content-Type":"application/json",Prefer:'IdType="ImmutableId"'},body:body===undefined?undefined:JSON.stringify(body)});
-            if(r.status===429&&i<3){var delay=Number(r.headers.get("Retry-After"))||10;status("Rate limited; retrying.");await sleep(Math.max(1,delay)*1000);continue;}
-            if(!r.ok){var d=await r.json().catch(function(){return {};});var e=Error("HTTP "+r.status+": "+(d.error&&d.error.message||"Graph request failed"));e.status=r.status;throw e;}
+            if(r.status===429&&i<3){var delay=Number(r.headers.get("Retry-After"))||10;globalStatus("Microsoft Graph rate limit. Retrying in "+delay+" seconds…");await sleep(Math.max(1,delay)*1000);continue;}
+            if(!r.ok){
+                if(r.status===401){connection("invalid","Your token expired or was rejected. Paste a new token.");pause("Automatic processing stopped: token invalid.");backfillPlan=null;preview=null;}
+                var d=await r.json().catch(function(){return {};});var e=Error("HTTP "+r.status+": "+(d.error&&d.error.message||"Graph request failed"));e.status=r.status;throw e;}
+            if(tokenState!=="ready")connection("ready","Token accepted. The token is held only in this add-in session.");
             return r.status===204?null:r.json();
         }
         throw Error("Graph retry limit exceeded.");
@@ -341,8 +416,8 @@ Office.onReady(function () {
         var old=f?await messages(t,f,"Reading grouped email",cutoff):[],k=getKnown(j);
         old.forEach(function(m){learn(m,k,s);});
         var r=match(src,old,k,s);
-        if(s.source==="junkemail"){r.matches.forEach(function(x){learn(x.message,k,s);});if(s.learn)saveKnown(j,k);}
-        stats(k);count("statMatches",r.matches.length);progress(70);
+        // Matching is read-only. Learn new addresses only after successful moves.
+        stats(getKnown(j));count("statMatches",r.matches.length);progress(70);
         r.sourceFolder=source;r.history=s.history;r.cutoff=cutoff;r.junk=j;r.folder=f;r.known=k;r.source=src.length;r.previous=old.length;r.moved=0;r.notes=[];return r;
     }
     function display(r){
@@ -373,30 +448,38 @@ Office.onReady(function () {
         var exceptions=exceptionTerms(s);
         if(!domains.length){
             if(existing&&existing.isEnabled){await graph(t,RULES+"/"+encodeURIComponent(existing.id),"PATCH",{isEnabled:false});}
-            count("ruleCount",0);ruleStatus("No eligible domains. Existing rule disabled, if present.");return f;
+            count("ruleCount",terms.length);ruleStatus("No eligible domains. Existing rule disabled, if present; its stored terms are retained.");return f;
         }
         f=await ensureTarget(t,j,f);
         if(existing&&(!existing.actions||existing.actions.moveToFolder!==f.id))throw Error("Existing rule targets a different folder. Not modifying it.");
-        var conditions={senderContains:domains};
+        var conditions={senderContains:domains},savedRule=existing;
         var except={senderContains:exceptions};
         if(!existing){
             var seq=1;rules.forEach(function(r){seq=Math.max(seq,Number(r.sequence||0)+1);});
             var body={displayName:RULE,sequence:seq,isEnabled:true,conditions:conditions,actions:{moveToFolder:f.id,stopProcessingRules:false}};
             if(exceptions.length)body.exceptions=except;
-            await graph(t,RULES,"POST",body);
+            savedRule=await graph(t,RULES,"POST",body);
             ruleStatus("Created one rule with "+domains.length+" domains.");
         }else{
             var oldTerms=sortedUnique(terms),oldExceptions=sortedUnique(existing.exceptions&&existing.exceptions.senderContains||[]);
             if(JSON.stringify(oldTerms)!==JSON.stringify(domains)||JSON.stringify(oldExceptions)!==JSON.stringify(exceptions)){
-                await graph(t,RULES+"/"+encodeURIComponent(existing.id),"PATCH",{conditions:conditions,exceptions:except});
+                savedRule=await graph(t,RULES+"/"+encodeURIComponent(existing.id),"PATCH",{conditions:conditions,exceptions:except});
                 ruleStatus("Updated the same rule: "+domains.length+" domains."+(existing.isEnabled?"":" Rule is disabled in Outlook."));
             }else{ruleStatus("Rule already up to date."+(existing.isEnabled?"":" Rule is disabled in Outlook."));}
         }
-        count("ruleCount",domains.length);return f;
+        if(!savedRule||!savedRule.id)throw Error("Rule response was incomplete. Check Outlook Rules before retrying.");
+        var verified=await graph(t,RULES+"/"+encodeURIComponent(savedRule.id)),
+            actual=sortedUnique((verified.conditions&&verified.conditions.senderContains||[]).map(function(x){return String(x).toLowerCase();})),
+            actualExceptions=sortedUnique((verified.exceptions&&verified.exceptions.senderContains||[]).map(function(x){return String(x).toLowerCase();}));
+        count("ruleCount",actual.length);
+        if(!verified.actions||verified.actions.moveToFolder!==f.id||JSON.stringify(actual)!==JSON.stringify(domains)||JSON.stringify(actualExceptions)!==JSON.stringify(exceptions)){
+            throw Error("Outlook returned different rule conditions or destination. Review the saved rule.");
+        }
+        return f;
     }
     async function safeSync(t,r,s){
-        try{r.folder=await sync(t,r.junk,r.folder,r.known,s);r.notes.push($("ruleStatus").textContent);}
-        catch(e){var msg="Rule sync failed: "+e.message+(e.status===401||e.status===403?" Grant MailboxSettings.ReadWrite and paste a new token.":"");ruleStatus(msg);r.notes.push(msg);}
+        try{r.folder=await sync(t,r.junk,r.folder,r.known,s);r.notes.push($("ruleStatus").textContent);eventLog("Domain rule: "+$("ruleStatus").textContent);}
+        catch(e){var msg="Rule sync failed: "+e.message+(e.status===401||e.status===403?" Grant MailboxSettings.ReadWrite and paste a new token.":"");ruleStatus(msg);r.notes.push(msg);eventLog(msg);}
     }
     async function run(which){
         if(busy||(which==="auto"&&!$("auto").checked))return;
@@ -406,7 +489,7 @@ Office.onReady(function () {
         var r=null;
         try{
             var t=token(),s=settings();saveSettings();r=await scan(t,s);last=r;
-            if(which==="preview"){preview=r;r.notes.push(s.source==="junkemail"?"Preview only; no messages or rules changed. Sender database may be updated.":"Preview only; no messages, rules or saved sender database changed.");status("Preview: "+r.matches.length+" matches.");progress(100);display(r);return;}
+            if(which==="preview"){preview=r;r.notes.push("Preview only; no messages, rules or saved sender database changed.");status("Preview: "+r.matches.length+" matches.");eventLog("Junk preview: "+r.matches.length+" matches in "+r.sourceFolder.name);progress(100);display(r);return;}
             if(jid&&(jid!==r.junk.id||sourceId!==r.sourceFolder.id))throw Error("Mailbox or source folder changed. Preview again.");
             var a=approved?r.matches.filter(function(x){return approved[x.message.id];}):r.matches;
             if(a.length&&!(which==="auto"&&paused)){
@@ -414,19 +497,25 @@ Office.onReady(function () {
                 if(r.sourceFolder.id===r.folder.id)throw Error("Source and destination are the same folder.");
                 for(var i=0;i<a.length;i++){
                     if(which==="auto"&&paused)break;var m=a[i].message;
-                    try{await graph(t,"me/mailFolders/"+encodeURIComponent(r.sourceFolder.id)+"/messages/"+encodeURIComponent(m.id)+"/move","POST",{destinationId:r.folder.id});r.moved++;count("statMoved",r.moved);if(s.source!=="junkemail"&&s.learn){learn(m,r.known,s);saveKnown(r.junk,r.known);stats(r.known);}}
+                    try{
+                        var messageRoute="me/mailFolders/"+encodeURIComponent(r.sourceFolder.id)+"/messages/"+encodeURIComponent(m.id);
+                        var current=await graph(t,messageRoute+"?$select=id,parentFolderId,subject,sender,from,receivedDateTime");
+                        if(which==="auto"&&paused)break;
+                        if(current.parentFolderId!==r.sourceFolder.id||sender(current)!==sender(m)||current.subject!==m.subject||!inPeriod(current,r.cutoff)||excluded(current,s)){r.notes.push("Skipped changed message: "+m.subject);continue;}
+                        await graph(t,messageRoute+"/move","POST",{destinationId:r.folder.id});r.moved++;count("statMoved",r.moved);if(s.learn){learn(m,r.known,s);saveKnown(r.junk,r.known);stats(r.known);}}
                     catch(e){if(e.status===404)r.notes.push("Skipped: "+m.subject);else throw e;}
                     status("Moved "+r.moved+" / "+a.length);progress(70+30*(i+1)/a.length);if(i+1<a.length)await sleep(150);
                 }
             }
             // Preview never updates server rules. Rule errors do not stop mailbox processing.
+            if(s.learn&&!(which==="auto"&&paused)){saveKnown(r.junk,r.known);stats(r.known);}
             if(s.sync&&s.learn&&!(which==="auto"&&paused))await safeSync(t,r,s);
-            r.notes.push(paused?"Paused.":"Completed.");status((paused?"Paused. ":"Completed. ")+r.moved+" moved.");display(r);if(!paused)progress(100);
-        }catch(e){pause("Stopped: "+e.message);if(r){r.notes.push("ERROR: "+e.message);display(r);}else log(e.message);}
-        finally{mode="";setBusy(false);schedule();}
+            r.notes.push(paused?"Paused.":"Completed.");status((paused?"Paused. ":"Completed. ")+r.moved+" moved.");display(r);eventLog("Junk cleanup: "+r.moved+" moved from "+r.sourceFolder.name+(paused?" (paused)":""));if(!paused)progress(100);
+        }catch(e){pause("Stopped: "+diagnostic(e));eventLog("Junk cleanup failed: "+diagnostic(e));if(r){r.notes.push("ERROR: "+e.message);display(r);}else log(e.message);}
+        finally{mode="";setBusy(false);schedule();if(activeView==="folder"&&validToken()&&!ruleFolders.length)loadRuleFolders();}
     }
     // Folder-specific exact-address rules. Kept independent of the junk domain database.
-    function folderStatus(s){$("folderRuleStatus").textContent=s;}
+    function folderStatus(s){$("folderRuleStatus").textContent=s;if(busy)globalStatus(s);}
     function selectedRuleFolder(){return ruleFolders.find(function(x){return x.id===$("ruleFolder").value;});}
     function cutoffFor(period){return period==="all"?null:new Date(Date.now()-30*86400000).toISOString();}
     function folderMessagesRoute(id,fields,cutoff){
@@ -439,7 +528,7 @@ Office.onReady(function () {
         backfillPlan=null;count("backfillScanned",0);count("backfillMatches",0);count("backfillMoved",0);
         $("backfillList").hidden=true;$("backfillList").value="";
         var f=selectedRuleFolder();
-        $("backfillDestination").textContent=f?"Destination: "+f.path:"Select the destination folder above.";
+        $("backfillDestination").textContent=f?sourceLabel($("backfillSource").value)+" → "+f.path:"Select the destination folder above.";
         $("backfillStatus").textContent=s||(f?"Preview existing matches to begin.":"Waiting for a destination folder.");
     }
     function resetFolderResult(){
@@ -512,7 +601,7 @@ Office.onReady(function () {
     async function loadRuleFolders(){
         if(busy)return;setBusy(true);
         var selected=$("ruleFolder").value,main=$("mainSource").value,backfill=$("backfillSource").value;
-        backfillPlan=null;preview=null;folderStatus("Loading Outlook folders...");
+        backfillPlan=null;preview=null;$("folderLoadStatus").textContent="Loading folders…";globalStatus("Loading Outlook folders…");folderStatus("Loading Outlook folders...");
         try{
             ruleFolders=await listRuleFolders(token());
             $("ruleFolder").replaceChildren(new Option("Select a folder",""));
@@ -521,8 +610,8 @@ Office.onReady(function () {
             populateSourceOptions(main,backfill);
             if($("mainSource").value!==main)pause("Source changed or is no longer available. Select a new source.");
             resetFolderResult();resetBackfill();folderStatus(ruleFolders.length+" folders available. Select one.");
-            $("mainSourceStatus").textContent+=" Folder list refreshed.";
-        }catch(e){folderStatus("Could not load folders: "+e.message);}
+            $("folderLoadStatus").textContent=ruleFolders.length+" folders loaded.";eventLog("Loaded "+ruleFolders.length+" folders.");
+        }catch(e){$("folderLoadStatus").textContent="Folder loading failed: "+diagnostic(e);folderStatus("Could not load folders: "+diagnostic(e));eventLog("Folder loading failed: "+diagnostic(e));}
         finally{setBusy(false);}
     }
     function exactRuleTerms(r){
@@ -580,7 +669,7 @@ Office.onReady(function () {
         folderStatus(verb+": "+confirmed.displayName+". "+finalTerms.length+" exact addresses."+
             (confirmed.isEnabled?" Rule enabled.":" Rule is disabled; enable it in Outlook."));
         var line="[Folder sender rule] "+$("folderRuleStatus").textContent+" → "+f.path;
-        $("output").textContent=$("output").textContent+"\n"+line;
+        eventLog(line);
     }
     async function folderRuleAction(apply){
         if(busy)return;
@@ -609,10 +698,10 @@ Office.onReady(function () {
             var addresses=Object.keys(senders).sort();
             $("folderRuleAddresses").value=addresses.join("\n");$("folderRuleAddresses").hidden=!addresses.length;
             if(!addresses.length){folderStatus("No valid sender addresses. No rule was changed.");return;}
-            if(!apply){folderStatus("Preview: "+addresses.length+" unique addresses"+(missing?", "+missing+" emails without a usable sender":"")+". No rule changed.");return;}
+            if(!apply){eventLog("Sender preview: "+addresses.length+" addresses in "+f.path);folderStatus("Preview: "+addresses.length+" unique addresses"+(missing?", "+missing+" emails without a usable sender":"")+". No rule changed.");return;}
             await syncFolderRule(t,f,addresses);resetBackfill("Rule synced. Preview existing matching emails below.");
         }catch(e){
-            folderStatus("Folder rule error: "+e.message+(e.status===401||e.status===403?" Check Mail.ReadWrite and MailboxSettings.ReadWrite; paste a fresh token.":""));
+            folderStatus("Folder rule error: "+diagnostic(e));eventLog("Folder rule error: "+diagnostic(e));
         }finally{setBusy(false);}
     }
     // Historical cleanup uses a verified compatible server rule, not a domain or subject match.
@@ -673,8 +762,8 @@ Office.onReady(function () {
             $("backfillList").hidden=!matches.length;
             $("backfillStatus").textContent="Preview: "+matches.length+" emails can be moved to "+f.path+"."+
                 (skippedConflicts?" Skipped "+skippedConflicts+" conflicting matches.":"")+
-                (!r.enabled?" Rule is disabled; manual cleanup is still available.":"")+" No messages moved yet.";
-        }catch(e){backfillPlan=null;$("backfillStatus").textContent="Preview failed: "+e.message;}
+                (!r.enabled?" Rule is disabled; manual cleanup is still available.":"")+" No messages moved yet.";eventLog("Historical preview: "+matches.length+" matches → "+f.path);
+        }catch(e){backfillPlan=null;$("backfillStatus").textContent="Preview failed: "+diagnostic(e);eventLog("Historical preview failed: "+diagnostic(e));}
         finally{setBusy(false);}
     }
     async function moveExisting(){
@@ -702,15 +791,15 @@ Office.onReady(function () {
             $("backfillStatus").textContent="Finished: "+moved+" moved to "+f.path+", "+skipped+" skipped.";
         }catch(e){$("backfillStatus").textContent="Stopped after "+moved+" moves, "+skipped+" skipped: "+e.message+". Preview again before retrying.";}
         finally{
-            $("output").textContent+="\n[Existing sender matches] "+$("backfillStatus").textContent;
+            eventLog("[Existing sender matches] "+$("backfillStatus").textContent);
             setBusy(false);
         }
     }
     // Manual sync can run without moving messages.
     async function manualSync(){
         if(busy)return;setBusy(true);
-        try{var t=token(),s=settings(),j=await junk(t),f=await target(t,j),k=getKnown(j);if(f&&s.learn){(await messages(t,f,"Reading JunkEmail folder",cutoffFor(s.history))).forEach(function(m){learn(m,k,s);});saveKnown(j,k);}stats(k);await sync(t,j,f,k,s);}
-        catch(e){ruleStatus("Rule sync failed: "+e.message+(e.status===401||e.status===403?" Grant MailboxSettings.ReadWrite.":""));}
+        try{var t=token(),s=settings(),j=await junk(t),f=await target(t,j),k=getKnown(j);if(f&&s.learn){(await messages(t,f,"Reading JunkEmail folder",cutoffFor(s.history))).forEach(function(m){learn(m,k,s);});saveKnown(j,k);}stats(k);await sync(t,j,f,k,s);eventLog("Domain rule: "+$("ruleStatus").textContent);}
+        catch(e){ruleStatus("Rule sync failed: "+diagnostic(e));eventLog("Domain rule failed: "+diagnostic(e));}
         finally{setBusy(false);}
     }
     function showExport(k,title,total){
@@ -718,28 +807,40 @@ Office.onReady(function () {
         $("exportSummary").textContent=a.length+" addresses · "+d.length+" domains";
         $("exportText").value=[title,total===null?"":"Folder emails: "+total,"","EMAIL ADDRESSES"].concat(a,["","DOMAINS"],d).join("\n");
         $("copyDomains").dataset.domains=d.map(function(x){return "@"+x;}).join("\n");
+        $("copyAddresses").dataset.addresses=a.join("\n");
+        $("copySenders").dataset.combined=a.concat(d.map(function(x){return "@"+x;})).join("\n");
         $("clipboardFallback").hidden=true;$("copyStatus").textContent="";$("exportPanel").hidden=false;
     }
     async function database(action){
-        if(busy)return;setBusy(true);$("clearConfirm").hidden=true;
+        if(busy)return;setBusy(true);$("clearConfirm").hidden=true;$("databaseStatus").textContent="Working…";
         try{var t=token(),j=await junk(t),s=settings(),k=getKnown(j);
-            if(action==="clear"){localStorage.removeItem(key(j));localStorage.removeItem("junk-learned-"+j.id);stats(emptyKnown());preview=null;$("exportPanel").hidden=true;status("Local list cleared. Outlook rule unchanged.");return;}
-            var f=await target(t,j),a=f?await messages(t,f,"Reading JunkEmail"):[],out=action==="export"?emptyKnown():k;
-            a.forEach(function(m){if(action==="export"){var x=sender(m),d=domain(x);if(x)out.addresses[x]=1;if(validDomain(d))out.domains[d]=1;}else learn(m,out,s);});
-            if(action==="list"){if(s.learn)saveKnown(j,out);stats(out);}
-            showExport(out,action==="export"?"JUNKEMAIL FOLDER EXPORT":"JUNKEMAIL SENDERS LIST",action==="export"?a.length:null);status("Sender list ready.");
-        }catch(e){status(e.message);}finally{setBusy(false);}
+            if(action==="clear"){localStorage.removeItem(key(j));localStorage.removeItem("junk-learned-"+j.id);stats(emptyKnown());preview=null;$("exportPanel").hidden=true;$("databaseStatus").textContent="Local list cleared. Outlook rule unchanged.";eventLog("Cleared local sender list; server rule unchanged.");return;}
+            if(action==="list"){stats(k);showExport(k,"JUNKEMAIL SENDERS LIST",null);$("databaseStatus").textContent="Saved list ready.";return;}
+            var f=await target(t,j),a=f?await messages(t,f,null,action==="refresh"?cutoffFor(s.history):null):[],out=action==="export"?emptyKnown():k;
+            a.forEach(function(m){if(action==="export"){var x=sender(m),d=domain(x);if(x)out.addresses[x]=1;if(validDomain(d))out.domains[d]=1;}else learn(m,out,Object.assign({},s,{learn:true}));});
+            if(action==="refresh"){saveKnown(j,out);stats(out);preview=null;}
+            showExport(out,action==="export"?"JUNKEMAIL FOLDER EXPORT":"JUNKEMAIL SENDERS LIST",action==="export"?a.length:null);$("databaseStatus").textContent=action==="export"?"Entire grouped folder export ready.":"Saved list refreshed using the selected junk scan history.";eventLog($("databaseStatus").textContent);
+        }catch(e){$("databaseStatus").textContent=diagnostic(e);eventLog("Sender list error: "+diagnostic(e));}finally{setBusy(false);}
     }
     async function copy(text,label){
         if(!text){$("copyStatus").textContent="Nothing to copy.";return;}
         var f=$("clipboardFallback");f.hidden=false;f.value=text;f.focus();f.select();f.setSelectionRange(0,text.length);
-        var ok=false;try{ok=document.execCommand("copy");}catch(e){}
-        if(!ok)try{if(navigator.clipboard){await navigator.clipboard.writeText(text);ok=true;}}catch(e){}
+        var ok=false;try{if(navigator.clipboard){await navigator.clipboard.writeText(text);ok=true;}}catch(e){}
+        if(!ok)try{ok=document.execCommand("copy");}catch(e){}
         if(ok){f.hidden=true;$("copyStatus").textContent=label+" copied.";}
         else{f.focus();f.select();f.setSelectionRange(0,text.length);$("copyStatus").textContent="Clipboard blocked. Press Ctrl+C to copy "+label+".";}
     }
-    $("token").oninput=function(){cancelTimer();resetRuleFolders();preview=last=null;["statScanned","statMatches","statAddresses","statRecipients","statDomains","statMoved"].forEach(function(id){count(id,0);});$("ruleCount").textContent="—";ruleStatus("Not checked yet.");$("exportPanel").hidden=true;if(!$("token").value.trim()){pause("Waiting for token.");return;}$("auto").checked=true;buttons();status("Token received. Starting...");timer=setTimeout(waitRun,1000);};
-    $("auto").onchange=function(){cancelTimer();if($("auto").checked&&$("token").value.trim())waitRun();else pause("Automatic processing paused.");};
+    async function connectOnly(){
+        if(busy||!validToken())return;setBusy(true);
+        try{await junk(token());eventLog("Token connected; automatic junk processing is off.");status("Connected. Choose a workflow.");}
+        catch(e){connection(e.status===401?"invalid":"checking","Connection failed: "+diagnostic(e));eventLog("Connection failed: "+diagnostic(e));}
+        finally{setBusy(false);}
+        if(activeView==="folder"&&tokenState==="ready"&&!ruleFolders.length)loadRuleFolders();
+    }
+    $("token").oninput=function(){cancelTimer();var previousSource=$("mainSource").value;resetRuleFolders();if(previousSource==="inbox"){$("mainSource").value="inbox";updateMainSource();}$("folderLoadStatus").textContent="Load folders to use custom sources and destinations.";preview=last=null;$("output").textContent="No scan results yet.";$("databaseStatus").textContent="View the saved list or read the grouped folder.";["statScanned","statMatches","statAddresses","statRecipients","statDomains","statMoved"].forEach(function(id){count(id,0);});$("ruleCount").textContent="—";ruleStatus("Not checked yet.");$("exportPanel").hidden=true;$("exportText").value="";$("clipboardFallback").value="";$("clipboardFallback").hidden=true;$("copySenders").dataset.combined="";$("copyAddresses").dataset.addresses="";$("copyDomains").dataset.domains="";if(!$("token").value.trim()){connection("empty","Paste a Microsoft Graph access token.");pause("Waiting for token.");return;}connection("checking","Checking token…");
+        var start=$("autoStart").checked&&$("mainSource").value==="junkemail";
+        $("auto").checked=start;buttons();status(start?"Token received. Starting junk cleanup…":"Token received. Connecting without moving messages…");timer=setTimeout(start?waitRun:connectOnly,1000);};
+    $("auto").onchange=function(){cancelTimer();if($("auto").checked&&validToken())waitRun();else pause("Automatic processing paused.");};
     $("preview").onclick=function(){pause();run("preview");};
     $("move").onclick=function(){run("move");};
     function updateAutoHistory(){
@@ -749,19 +850,30 @@ Office.onReady(function () {
         preview=null;updateAutoHistory();buttons();
         if(!busy&&$("auto").checked&&$("token").value.trim()){cancelTimer();waitRun();}
     };
-    $("days").onchange=$("exclude").oninput=$("learn").onchange=$("ruleAuto").onchange=function(){saveSettings();preview=null;buttons();};
+    function updateMatchSummary(){
+        var names={"-1":"No date restriction","0":"Same calendar day","1":"Previous, same and following day","2":"Within 2 calendar days","3":"Within 3 calendar days","7":"Within 7 calendar days","30":"Within 30 calendar days"};
+        $("matchSummary").textContent=names[$("days").value]||"Choose a matching period";
+    }
+    $("days").onchange=$("exclude").oninput=$("learn").onchange=$("ruleAuto").onchange=function(){saveSettings();updateMatchSummary();preview=null;buttons();};
     $("showAll").onchange=function(){if(last)display(last);};
     $("showKnown").onclick=function(){database("list");};
+    $("refreshKnown").onclick=function(){database("refresh");};
     $("exportSenders").onclick=function(){database("export");};
     $("clearKnown").onclick=function(){$("clearConfirm").hidden=false;};
     $("cancelClear").onclick=function(){$("clearConfirm").hidden=true;};
     $("confirmClear").onclick=function(){database("clear");};
-    $("copySenders").onclick=function(){copy($("exportText").value,"All addresses and domains");};
+    $("copySenders").onclick=function(){copy($("copySenders").dataset.combined||"","All addresses and domains");};
+    $("copyAddresses").onclick=function(){copy($("copyAddresses").dataset.addresses||"","Addresses only");};
     $("copyDomains").onclick=function(){copy($("copyDomains").dataset.domains||"","Domains only");};
     $("syncRule").onclick=manualSync;
-    $("loadRuleFolders").onclick=$("loadMainFolders").onclick=loadRuleFolders;
+    $("loadMainFolders").onclick=loadRuleFolders;
+    $("disconnect").onclick=function(){$("token").value="";$("token").oninput();eventLog("Disconnected.");};
+    $("tabJunk").onclick=function(){switchView("junk");};
+    $("tabFolder").onclick=function(){switchView("folder");};
+    $("tabSaved").onclick=$("openSaved").onclick=function(){switchView("saved");};
+    $("clearActivity").onclick=function(){activity=[];$("activityLog").textContent="Ready.";};
     $("mainSource").onchange=function(){
-        preview=null;last=null;updateMainSource();pause("Source changed. Preview matches or turn automatic processing back on.");
+        preview=null;last=null;updateMainSource();["statScanned","statMatches","statRecipients","statMoved"].forEach(function(id){count(id,0);});$("output").textContent="Source changed. Preview again.";pause("Source changed. Preview matches or turn automatic processing back on.");
     };
     $("ruleFolder").onchange=function(){resetFolderResult();resetBackfill();folderStatus($("ruleFolder").value?"Ready to scan the selected folder.":"Select a folder.");buttons();};
     $("folderHistory").onchange=function(){resetFolderResult();folderStatus("Learning period changed. Scan again.");buttons();};
@@ -774,7 +886,7 @@ Office.onReady(function () {
     $("applyFolderRule").onclick=function(){folderRuleAction(true);};
     // Full-history scanning is an explicit choice for this session; start at 30 days on every fresh load.
     $("scanHistory").value="30";$("mainSource").value="junkemail";updateMainSource();updateAutoHistory();
-    loadSettings();$("auto").checked=false;buttons();status("Paste your token to begin.");
+    loadSettings();updateMatchSummary();$("auto").checked=false;buttons();status("Paste your token to begin.");
 });
 </script>
 </body>
