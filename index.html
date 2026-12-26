@@ -102,7 +102,7 @@ body { margin: 0; }
   </section>
   <nav class="tabs" aria-label="Organizer sections">
     <button id="tabJunk" aria-controls="viewJunk" aria-pressed="true">Junk cleanup</button>
-    <button id="tabFolder" aria-controls="viewFolder" aria-pressed="false">Folder rules</button>
+    <button id="tabFolder" aria-controls="viewFolder" aria-pressed="false">Folder tools</button>
     <button id="tabSaved" aria-controls="viewSaved" aria-pressed="false">Saved senders</button>
   </nav>
   <main>
@@ -169,59 +169,75 @@ body { margin: 0; }
     </section>
   </div>
   <div id="viewFolder" hidden>
-  <h2>Folder sender rules</h2>
+  <h2>Move by sender address</h2>
   <section class="panel field">
-    <label for="ruleFolder">Choose a destination folder</label>
+    <label for="ruleFolder">Destination folder (learn senders and move here)</label>
     <select id="ruleFolder" disabled><option value="">Load your folders first</option></select>
-    <small>Choose a folder from your mailbox; load folders above if the list is empty.</small>
-    <div class="inline-heading">Learn senders &amp; maintain rule</div>
-    <label class="spaced" for="folderHistory">Sender learning period</label>
-    <select id="folderHistory">
-      <option value="30" selected>Last 30 days (1 month)</option>
-      <option value="all">All available email</option>
+    <label class="spaced" for="backfillMode">Match addresses from</label>
+    <select id="backfillMode">
+      <option value="destination" selected>Emails already in destination (default)</option>
+      <option value="rule">Existing Outlook sender rule</option>
     </select>
-    <small>Learn unique From addresses from the selected folder and maintain one compatible Inbox rule. The period limits learning, not future rule matching.</small>
-    <div class="buttons">
-      <button id="previewFolderRule" disabled>Preview Addresses</button>
-      <button id="applyFolderRule" class="primary" disabled>Scan &amp; Create / Update Rule</button>
+    <div id="destinationPeriod">
+      <label class="spaced" for="folderHistory">Destination sender history</label>
+      <select id="folderHistory">
+        <option value="30" selected>Last 30 days (default)</option>
+        <option value="all">All available emails</option>
+      </select>
     </div>
-    <div class="folder-summary" aria-live="polite">
-      <span><b id="folderScanned">0</b>Emails scanned</span>
-      <span><b id="folderAddressCount">0</b>Unique addresses</span>
-      <span><b id="folderRuleCount">—</b>Addresses in rule</span>
-    </div>
-    <strong id="folderRuleStatus" role="status">Load folders to begin.</strong>
-    <textarea id="folderRuleAddresses" rows="7" readonly hidden aria-label="Unique sender addresses"></textarea>
-    <small>Previously saved addresses are retained. No domains or subject matching. Once enabled, Outlook runs the Inbox rule even when this add-in is closed. Other rules and junk filtering may take priority.</small>
-  </section>
-  <section class="panel field">
-    <div class="subheading">Move existing matching emails</div>
-    <small id="backfillDestination">Select the destination folder above.</small>
-    <label class="spaced" for="backfillSource">Move emails from (source folder)</label>
+    <small id="addressModeHelp">Collects unique full From addresses from the destination. No rule required.</small>
+    <div class="inline-heading">Search and move</div>
+    <label class="spaced" for="backfillSource">Source folder (move from)</label>
     <select id="backfillSource">
       <option value="inbox" selected>Inbox only</option>
       <option value="junkemail">Junk Email only</option>
       <option value="both">Inbox + Junk Email</option>
     </select>
-    <small>Inbox, Junk Email, both, or a loaded folder.</small>
-    <label class="spaced" for="backfillHistory">Existing email period</label>
+    <small id="backfillDestination">Select the destination folder.</small>
+    <label class="spaced" for="backfillHistory">Source email history</label>
     <select id="backfillHistory">
-      <option value="30" selected>Last 30 days (1 month)</option>
-      <option value="all">All available email</option>
+      <option value="30" selected>Last 30 days (default)</option>
+      <option value="all">All available emails</option>
     </select>
-    <small>Uses the exact addresses already in the selected folder's Outlook rule, including senders learned on earlier scans. Only the selected source folders are searched, not their subfolders.</small>
+    <small>Matches the full sender email address, not the domain or subject. Only selected source folders are searched.</small>
     <div class="buttons">
-      <button id="previewBackfill" disabled>Preview Existing Matches</button>
+      <button id="previewBackfill" disabled>Scan &amp; Preview Matches</button>
       <button id="moveBackfill" class="primary" disabled>Move Previewed Emails</button>
     </div>
     <div class="folder-summary" aria-live="polite">
-      <span><b id="backfillScanned">0</b>Emails scanned</span>
-      <span><b id="backfillMatches">0</b>Matching emails</span>
+      <span><b id="destinationScanned">0</b>Destination emails</span>
+      <span><b id="destinationAddresses">0</b>Sender addresses</span>
+      <span><b id="backfillScanned">0</b>Source scanned</span>
+      <span><b id="backfillMatches">0</b>Matches</span>
       <span><b id="backfillMoved">0</b>Moved</span>
     </div>
     <strong id="backfillStatus" role="status">Waiting for a destination folder.</strong>
+    <details class="spaced" id="destinationDetails" hidden>
+      <summary>Matching sender addresses</summary>
+      <textarea id="destinationAddressList" rows="5" readonly aria-label="Destination sender addresses"></textarea>
+    </details>
     <textarea id="backfillList" rows="7" readonly hidden aria-label="Matching existing email senders"></textarea>
-    <small>Only the selected source is searched. This directly moves messages while the add-in is open; it does not bypass Microsoft's spam filter for future mail. No emails are deleted.</small>
+    <small>Moves only previewed messages. No emails deleted, no rules created automatically.</small>
+  </section>
+  <section class="panel">
+    <details class="advanced">
+      <summary>Create or update a future Inbox rule</summary>
+      <div class="field">
+        <small>Uses the same selected destination and the destination sender history chosen above. This is optional; it is not needed to move existing matching emails.</small>
+        <div class="buttons">
+          <button id="previewFolderRule" disabled>Preview Addresses</button>
+          <button id="applyFolderRule" class="primary" disabled>Scan &amp; Create / Update Rule</button>
+        </div>
+        <div class="folder-summary" aria-live="polite">
+          <span><b id="folderScanned">0</b>Emails scanned</span>
+          <span><b id="folderAddressCount">0</b>Unique addresses</span>
+          <span><b id="folderRuleCount">—</b>Addresses in rule</span>
+        </div>
+        <strong id="folderRuleStatus" role="status">Select the destination folder above.</strong>
+        <textarea id="folderRuleAddresses" rows="7" readonly hidden aria-label="Unique sender addresses"></textarea>
+        <small>Retains previously saved addresses. Enabled Inbox rules process new Inbox mail even when this add-in is closed; Junk Email may bypass them.</small>
+      </div>
+    </details>
   </section>
   </div>
   <div id="viewSaved" hidden>
@@ -312,8 +328,9 @@ Office.onReady(function () {
         var connected=validToken();
         $("ruleFolder").disabled=busy||!connected||!ruleFolders.length;
         var folderReady=connected&&!!$("ruleFolder").value;
-        $("previewFolderRule").disabled=$("applyFolderRule").disabled=busy||!folderReady;
-        ["folderHistory","backfillSource","backfillHistory","previewBackfill"].forEach(function(id){$(id).disabled=busy||!folderReady;});
+        var selected=selectedRuleFolder();
+        $("previewFolderRule").disabled=$("applyFolderRule").disabled=busy||!folderReady||!!(selected&&selected.isInbox);
+        ["folderHistory","backfillMode","backfillSource","backfillHistory","previewBackfill"].forEach(function(id){$(id).disabled=busy||!folderReady;});
         $("moveBackfill").disabled=busy||!folderReady||!backfillPlan||!backfillPlan.matches.length;
     }
     function setBusy(b) { busy=b; globalStatus(b?"Operation in progress…":""); buttons(); }
@@ -526,6 +543,7 @@ Office.onReady(function () {
     function exactFrom(m){return field(m.from)||field(m.sender);}
     function resetBackfill(s){
         backfillPlan=null;count("backfillScanned",0);count("backfillMatches",0);count("backfillMoved",0);
+        count("destinationScanned",0);count("destinationAddresses",0);$("destinationAddressList").value="";$("destinationDetails").hidden=true;
         $("backfillList").hidden=true;$("backfillList").value="";
         var f=selectedRuleFolder();
         $("backfillDestination").textContent=f?sourceLabel($("backfillSource").value)+" → "+f.path:"Select the destination folder above.";
@@ -577,7 +595,7 @@ Office.onReady(function () {
     }
     function resetRuleFolders(){
         ruleFolders=[];$("ruleFolder").replaceChildren(new Option("Load your folders first",""));
-        populateSourceOptions("junkemail","inbox");
+        populateSourceOptions("junkemail","inbox");$("backfillMode").value="destination";$("addressModeHelp").textContent="Collects unique full From addresses from the destination. No rule required.";
         resetFolderResult();resetBackfill();folderStatus("Load folders to begin.");
     }
     async function listRuleFolders(t){
@@ -605,8 +623,8 @@ Office.onReady(function () {
         try{
             ruleFolders=await listRuleFolders(token());
             $("ruleFolder").replaceChildren(new Option("Select a folder",""));
-            ruleFolders.filter(function(f){return !f.isInbox;}).forEach(function(f){$("ruleFolder").add(new Option(f.path,f.id));});
-            if(ruleFolders.some(function(f){return f.id===selected&&!f.isInbox;}))$("ruleFolder").value=selected;
+            ruleFolders.forEach(function(f){$("ruleFolder").add(new Option(f.path,f.id));});
+            if(ruleFolders.some(function(f){return f.id===selected;}))$("ruleFolder").value=selected;
             populateSourceOptions(main,backfill);
             if($("mainSource").value!==main)pause("Source changed or is no longer available. Select a new source.");
             resetFolderResult();resetBackfill();folderStatus(ruleFolders.length+" folders available. Select one.");
@@ -671,40 +689,45 @@ Office.onReady(function () {
         var line="[Folder sender rule] "+$("folderRuleStatus").textContent+" → "+f.path;
         eventLog(line);
     }
+    async function readFolderSenders(t,f,period,onProgress){
+        var cutoff=cutoffFor(period),path=folderMessagesRoute(f.id,"id,from,sender,receivedDateTime,parentFolderId",cutoff),
+            seen=obj(),senders=obj(),total=0,unique=0,missing=0,pages=obj();
+        while(path){
+            if(pages[path])throw Error("Repeated pagination URL.");pages[path]=1;
+            var page=await graph(t,path);
+            if(!page||!Array.isArray(page.value))throw Error("Invalid Graph response.");
+            page.value.forEach(function(m){
+                if(!m.id||seen[m.id]||!inPeriod(m,cutoff)||(m.parentFolderId&&m.parentFolderId!==f.id))return;
+                seen[m.id]=1;total++;var a=exactFrom(m);
+                if(a){if(!senders[a]){senders[a]=true;unique++;}}else missing++;
+            });
+            if(onProgress)onProgress(total,unique);
+            path=page["@odata.nextLink"]||null;
+        }
+        return {terms:Object.keys(senders).sort(),allowed:senders,total:total,missing:missing,conflicts:[],enabled:true,id:null};
+    }
     async function folderRuleAction(apply){
         if(busy)return;
         var f=selectedRuleFolder();
-        if(!f)return;setBusy(true);resetFolderResult();
-        if(apply)resetBackfill("Rule being checked. Preview existing mail after syncing.");
+        if(!f||f.isInbox)return;setBusy(true);resetFolderResult();
+        if(apply)resetBackfill("Rule being checked. Preview again when ready.");
         try{
-            var t=token(),cutoff=cutoffFor($("folderHistory").value),
-                path=folderMessagesRoute(f.id,"id,from,sender,receivedDateTime",cutoff);
-            var seen=obj(),senders=obj(),total=0,missing=0,pages=obj();
+            var t=token(),period=$("folderHistory").value;
             folderStatus("Reading "+f.path+"...");
-            while(path){
-                if(pages[path])throw Error("Repeated pagination URL.");pages[path]=1;
-                var page=await graph(t,path);
-                if(!page||!Array.isArray(page.value))throw Error("Invalid Graph response.");
-                page.value.forEach(function(m){
-                    if(!m.id||seen[m.id]||!inPeriod(m,cutoff))return;seen[m.id]=1;total++;
-                    // The visible From address is what the rule's fromAddresses predicate matches.
-                    var a=exactFrom(m);
-                    if(a)senders[a]=1;else missing++;
-                });
-                count("folderScanned",total);count("folderAddressCount",Object.keys(senders).length);
+            var result=await readFolderSenders(t,f,period,function(total,unique){
+                count("folderScanned",total);count("folderAddressCount",unique);
                 folderStatus("Reading "+f.path+": "+total+" emails...");
-                path=page["@odata.nextLink"]||null;
-            }
-            var addresses=Object.keys(senders).sort();
+            });
+            var addresses=result.terms;
             $("folderRuleAddresses").value=addresses.join("\n");$("folderRuleAddresses").hidden=!addresses.length;
             if(!addresses.length){folderStatus("No valid sender addresses. No rule was changed.");return;}
-            if(!apply){eventLog("Sender preview: "+addresses.length+" addresses in "+f.path);folderStatus("Preview: "+addresses.length+" unique addresses"+(missing?", "+missing+" emails without a usable sender":"")+". No rule changed.");return;}
-            await syncFolderRule(t,f,addresses);resetBackfill("Rule synced. Preview existing matching emails below.");
+            if(!apply){eventLog("Sender preview: "+addresses.length+" addresses in "+f.path);folderStatus("Preview: "+addresses.length+" unique addresses"+(result.missing?", "+result.missing+" emails without a usable sender":"")+". No rule changed.");return;}
+            await syncFolderRule(t,f,addresses);resetBackfill("Rule synced. Preview matching emails above.");
         }catch(e){
             folderStatus("Folder rule error: "+diagnostic(e));eventLog("Folder rule error: "+diagnostic(e));
         }finally{setBusy(false);}
     }
-    // Historical cleanup uses a verified compatible server rule, not a domain or subject match.
+    // Optional saved-rule mode. Direct folder matching does not query or modify Outlook rules.
     async function backfillRule(t,f){
         var rules=await all(t,RULES),eligible=rules.filter(function(r){return compatibleFolderRule(r,f);});
         if(eligible.length!==1)throw Error(eligible.length?"Multiple compatible rules target this folder. Resolve them in Outlook first.":"Create or update an exact sender rule for this folder first.");
@@ -731,13 +754,30 @@ Office.onReady(function () {
     async function previewExisting(){
         if(busy)return;
         var f=selectedRuleFolder();if(!f)return;
-        setBusy(true);resetBackfill("Reading saved rule...");
+        setBusy(true);resetBackfill("Reading destination sender addresses…");
         try{
             var t=token(),source=$("backfillSource").value,period=$("backfillHistory").value,
-                cutoff=cutoffFor(period),r=await backfillRule(t,f),sources=await backfillSources(t,f,source),
+                addressMode=$("backfillMode").value,destinationPeriod=$("folderHistory").value,
+                cutoff=cutoffFor(period),sources=await backfillSources(t,f,source),r,
                 matches=[],seen=obj(),total=0,skippedConflicts=0;
+            if(addressMode==="rule"){
+                $("backfillStatus").textContent="Reading saved Outlook rule…";
+                r=await backfillRule(t,f);count("folderRuleCount",r.terms.length);
+                $("destinationScanned").textContent="—";
+            }else{
+                r=await readFolderSenders(t,f,destinationPeriod,function(total,unique){
+                    count("destinationScanned",total);count("destinationAddresses",unique);
+                    $("backfillStatus").textContent="Reading "+f.path+": "+total+" emails, "+unique+" unique senders…";
+                });
+            }
+            count("destinationAddresses",r.terms.length);
+            $("destinationAddressList").value=r.terms.join("\n");
+            $("destinationDetails").hidden=!r.terms.length;
+            if(!r.terms.length){
+                $("backfillStatus").textContent="No sender addresses found in the destination period. Choose All available emails or another destination.";
+                return;
+            }
             var conflictSet=obj();r.conflicts.forEach(function(a){conflictSet[a]=1;});
-            count("folderRuleCount",r.terms.length);
             for(var i=0;i<sources.length;i++){
                 var src=sources[i],path=folderMessagesRoute(src.id,"id,from,sender,receivedDateTime,parentFolderId",cutoff),pages=obj();
                 while(path){
@@ -756,25 +796,29 @@ Office.onReady(function () {
                     path=page["@odata.nextLink"]||null;
                 }
             }
-            backfillPlan={folderId:f.id,source:source,period:period,cutoff:cutoff,ruleId:r.id,matches:matches};
+            backfillPlan={folderId:f.id,source:source,period:period,cutoff:cutoff,ruleId:r.id,addressMode:addressMode,destinationPeriod:destinationPeriod,allowed:r.allowed,matches:matches};
             $("backfillList").value=matches.slice(0,200).map(function(m){return m.sourceName+" | "+m.address;}).join("\n")+
                 (matches.length>200?"\n… "+(matches.length-200)+" more matching emails":"");
             $("backfillList").hidden=!matches.length;
             $("backfillStatus").textContent="Preview: "+matches.length+" emails can be moved to "+f.path+"."+
                 (skippedConflicts?" Skipped "+skippedConflicts+" conflicting matches.":"")+
-                (!r.enabled?" Rule is disabled; manual cleanup is still available.":"")+" No messages moved yet.";eventLog("Historical preview: "+matches.length+" matches → "+f.path);
+                (addressMode==="rule"&&!r.enabled?" Rule is disabled; manual cleanup is still available.":"")+" No messages moved yet.";eventLog("Historical preview: "+matches.length+" matches → "+f.path);
         }catch(e){backfillPlan=null;$("backfillStatus").textContent="Preview failed: "+diagnostic(e);eventLog("Historical preview failed: "+diagnostic(e));}
         finally{setBusy(false);}
     }
     async function moveExisting(){
         if(busy||!backfillPlan)return;
         var f=selectedRuleFolder(),plan=backfillPlan;
-        if(!f||f.id!==plan.folderId||$("backfillSource").value!==plan.source||$("backfillHistory").value!==plan.period)return;
+        if(!f||f.id!==plan.folderId||$("backfillSource").value!==plan.source||$("backfillHistory").value!==plan.period||
+            $("backfillMode").value!==plan.addressMode||$("folderHistory").value!==plan.destinationPeriod)return;
         setBusy(true);backfillPlan=null;count("backfillMoved",0);
         var moved=0,skipped=0;
         try{
-            var t=token(),r=await backfillRule(t,f);
-            if(r.id!==plan.ruleId)throw Error("The rule has changed. Preview again.");
+            var t=token(),r={allowed:plan.allowed};
+            if(plan.addressMode==="rule"){
+                r=await backfillRule(t,f);
+                if(r.id!==plan.ruleId)throw Error("The rule has changed. Preview again.");
+            }
             await graph(t,"me/mailFolders/"+encodeURIComponent(f.id)+"?$select=id");
             for(var i=0;i<plan.matches.length;i++){
                 var x=plan.matches[i],route="me/mailFolders/"+encodeURIComponent(x.source)+"/messages/"+encodeURIComponent(x.id);
@@ -876,12 +920,18 @@ Office.onReady(function () {
         preview=null;last=null;updateMainSource();["statScanned","statMatches","statRecipients","statMoved"].forEach(function(id){count(id,0);});$("output").textContent="Source changed. Preview again.";pause("Source changed. Preview matches or turn automatic processing back on.");
     };
     $("ruleFolder").onchange=function(){resetFolderResult();resetBackfill();folderStatus($("ruleFolder").value?"Ready to scan the selected folder.":"Select a folder.");buttons();};
-    $("folderHistory").onchange=function(){resetFolderResult();folderStatus("Learning period changed. Scan again.");buttons();};
+    $("folderHistory").onchange=function(){resetFolderResult();resetBackfill("Destination history changed. Preview again.");folderStatus("Learning period changed. Scan again.");buttons();};
+    $("backfillMode").onchange=function(){
+        $("addressModeHelp").textContent=$("backfillMode").value==="rule"?
+            "Uses the exact addresses in the saved Outlook rule. Destination history is only used for creating or updating a rule.":
+            "Collects unique full From addresses from the destination. No rule required.";
+        resetBackfill("Address source changed. Preview again.");buttons();
+    };
     $("backfillSource").onchange=$("backfillHistory").onchange=function(){resetBackfill("Search settings changed. Preview again.");buttons();};
     $("previewBackfill").onclick=previewExisting;
     $("moveBackfill").onclick=moveExisting;
     // The HTML defaults also apply in standalone browser and Outlook task pane.
-    $("folderHistory").value="30";$("backfillHistory").value="30";$("backfillSource").value="inbox";
+    $("folderHistory").value="30";$("backfillHistory").value="30";$("backfillSource").value="inbox";$("backfillMode").value="destination";
     $("previewFolderRule").onclick=function(){folderRuleAction(false);};
     $("applyFolderRule").onclick=function(){folderRuleAction(true);};
     // Full-history scanning is an explicit choice for this session; start at 30 days on every fresh load.
